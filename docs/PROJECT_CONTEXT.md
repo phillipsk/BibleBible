@@ -41,3 +41,4 @@ Long-term architectural context, module responsibilities, constraints, and techn
 - [ADR 0002: Compose Multiplatform vs. Native iOS/Android for Video Shorts](adr/0002-compose-multiplatform-vs-native-for-video-shorts.md)
 - [ADR 0003: Biblical Shorts Google Cloud Pipeline & Monthly Budget Cap](adr/0003-biblical-shorts-google-cloud-pipeline-and-budget-cap.md)
 - [ADR 0004: First-Party Cloud Analytics & Live Dashboard](adr/0004-first-party-cloud-analytics-and-live-dashboard.md)
+- [ADR 0005: Licensed Bible Versions, Zero-Login Abuse Protection, and Streamlined Lineup](adr/0005-licensed-bible-versions-bff-and-zero-login-abuse-protection.md)
