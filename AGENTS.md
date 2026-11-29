@@ -29,7 +29,7 @@ When completing a significant milestone or preparing to switch conversations:
 ## 3. Security & Repository Boundaries
 - **Zero Client Secrets**: Never embed or commit API keys, tokens, keystores, or `local.properties` values into Git or client `BuildKonfig`. Run `python3 tools/verify_no_client_secrets.py` before pushing.
 - **Backend Separation**: `backend/` is intentionally listed in `.gitignore` of this public mobile repository and maintained in a separate private backend repository. Do not remove `backend/` from `.gitignore` or commit cloud credentials here.
-- **Public-Domain Content**: The first-party Bible API and Biblical Shorts catalog use only public-domain translations (`KJV`, `BSB`, `WEB`, `BBE`, `RV1909`, `SVD`) and original devotional summaries/lessons.
+- **Bible Content & Licensing**: The first-party Bible API and Biblical Shorts catalog use public-domain translations (`KJV`, `BSB`, `WEB`, `BBE`, `RV1909`, `SVD`) and original devotional summaries/lessons. Any licensed translations served via API.Bible must follow [docs/API_BIBLE_GUIDELINES.md](docs/API_BIBLE_GUIDELINES.md) (Zero-Secret BFF proxy, 30-day max cache refresh, no text modification, no TTS conversion or AI grounding/training on copyrighted text, mandatory copyright/citation links, and strictly non-commercial Starter posture).
 
 ## 4. Verification & Release Workflow
 - **KMP Desktop & Android Host Unit Tests**:
