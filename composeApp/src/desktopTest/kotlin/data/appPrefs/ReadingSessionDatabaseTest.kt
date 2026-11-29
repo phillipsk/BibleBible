@@ -46,6 +46,7 @@ class ReadingSessionDatabaseTest {
                 driver.execute(null, "DROP TABLE ReadingPlanProgress", 0)
                 driver.execute(null, "DROP TABLE BiblicalShortEngagement", 0)
                 driver.execute(null, "DROP TABLE ChapterFormatMeta", 0)
+                driver.execute(null, "DROP TABLE RandomBookDiscovery", 0)
                 driver.execute(null, "PRAGMA user_version = 6", 0)
                 val database = BibleBibleDatabase(driver)
                 database.bibleBibleDatabaseQueries.insertUserPrefs()
@@ -53,7 +54,7 @@ class ReadingSessionDatabaseTest {
                 database.bibleBibleDatabaseQueries.insertReadingHistory("2026-10-28 12:00:00", "19", "119")
             }
             openDesktopDatabase(path).use { driver ->
-                assertEquals(12L, BibleBibleDatabase.Schema.version)
+                assertEquals(13L, BibleBibleDatabase.Schema.version)
                 val database = BibleBibleDatabase(driver)
                 val preferences = database.bibleBibleDatabaseQueries.selectUserPrefs().executeAsOne()
                 assertEquals(30.0, preferences.fontSize)
@@ -136,6 +137,12 @@ class ReadingSessionDatabaseTest {
                     """[{"v":"16","p":true,"r":[[0,5]]}]""",
                     database.bibleBibleDatabaseQueries.selectChapterFormatMeta("v2:43:3:kjv").executeAsOne(),
                 )
+
+                // RandomBookDiscovery persists unique book discovery counts across rounds.
+                database.bibleBibleDatabaseQueries.upsertRandomBookDiscovery("GEN", 1L, 1_800_000_000_000L)
+                database.bibleBibleDatabaseQueries.upsertRandomBookDiscovery("MRK", 1L, 1_800_000_001_000L)
+                assertEquals(1L, database.bibleBibleDatabaseQueries.selectRandomBookDiscoveryById("GEN").executeAsOne().open_count)
+                assertEquals(2, database.bibleBibleDatabaseQueries.selectAllRandomBookDiscovery().executeAsList().size)
             }
         } finally {
             Files.deleteIfExists(path)

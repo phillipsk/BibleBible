@@ -109,6 +109,7 @@ import data.bible.BookData
 import data.bible.Chapter
 import data.bible.DailyVerse
 import data.bible.DailyVerseRepository
+import data.bible.RandomBookDiscoveryRepository
 import data.bible.dailyVerseRepository
 import data.bible.bibleBooksFull
 import data.config.CloudSessionManager
@@ -315,9 +316,19 @@ internal fun BibleHomeScreen(
         )
     val homeGridState = rememberLazyGridState()
     val flags = CloudSessionManager.featureFlags
-    val genesis by rememberUpdatedState(
-        BibleState.uiBooks.data?.firstOrNull { it.bookId.equals("GEN", ignoreCase = true) }
-    )
+    val availableBooks by rememberUpdatedState(BibleState.uiBooks.data.orEmpty())
+    var stagedRandomBook by remember { mutableStateOf<BookData?>(null) }
+
+    fun resolvePendingRandomBook(): BookData? {
+        if (availableBooks.isEmpty()) return null
+        val current = stagedRandomBook
+        if (current != null && availableBooks.any { it.bookId.equals(current.bookId, ignoreCase = true) }) {
+            return current
+        }
+        return RandomBookDiscoveryRepository.pickNextBook(availableBooks).also {
+            stagedRandomBook = it
+        }
+    }
 
     LaunchedEffect(flags.biblicalShortsEnabled) {
         if (!flags.biblicalShortsEnabled && BibleState.showBiblicalShorts) {
@@ -404,13 +415,26 @@ internal fun BibleHomeScreen(
                                     } else Modifier,
                                 )
                                 .verticalEdgeTurns(upward = {
-                                    val book = genesis
-                                    if (!isBottomSheetExpanded && flags.homeScrollToGenesisEnabled && book != null &&
-                                        !BibleState.sortAZ && homeGridState.canScrollBackward && !homeGridState.canScrollForward
+                                    if (!isBottomSheetExpanded && flags.homeScrollToGenesisEnabled &&
+                                        !hasActiveInlineSearch && availableBooks.isNotEmpty() &&
+                                        homeGridState.canScrollBackward && !homeGridState.canScrollForward
                                     ) {
+                                        val book = resolvePendingRandomBook() ?: return@verticalEdgeTurns null
                                         chapterTurn(book, 1) {
-                                            AnalyticsTracker.trackBookSelected(book.bookId, book.name ?: "Genesis", "home_grid_end")
+                                            val record = RandomBookDiscoveryRepository.recordBookOpened(book.bookId)
+                                            stagedRandomBook = null
+                                            AnalyticsTracker.trackBookSelected(book.bookId, book.name ?: book.bookId, "home_grid_end")
+                                            AnalyticsTracker.track(
+                                                "random_book_scroll_opened",
+                                                "navigation",
+                                                mapOf(
+                                                    "bookId" to book.bookId,
+                                                    "openCount" to record.openCount.toString(),
+                                                ),
+                                            )
                                             BibleState.returnToShortsOnBack = false
+                                            BibleState.returnToPlansOnBack = false
+                                            BibleState.activePlanReading = null
                                             BibleState.restoreReadingLocation(book, 1)
                                         }
                                     } else null
