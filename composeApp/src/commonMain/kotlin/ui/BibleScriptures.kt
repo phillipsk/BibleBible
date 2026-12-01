@@ -60,6 +60,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
@@ -70,6 +71,9 @@ internal fun BibleScriptures(
     onFontSizeChanged: (Float) -> Unit,
     readingState: ScriptureReadingState = rememberScriptureReadingState(),
     onFontGestureUsed: () -> Unit = {},
+    pendingVersionRestore: PendingVersionScrollRestore? = null,
+    onVersionRestoreConsumed: (Long) -> Unit = {},
+    onCenteredAnchorChanged: (CenteredReadingAnchor) -> Unit = {},
 ) {
     var previousFontSize by remember {
         mutableStateOf(
@@ -81,6 +85,12 @@ internal fun BibleScriptures(
     val currentFontSize by rememberUpdatedState(selectedFontSize)
     val changeFontSize by rememberUpdatedState(onFontSizeChanged)
     val notifyFontGestureUsed by rememberUpdatedState(onFontGestureUsed)
+    val latestScrollState by rememberUpdatedState(scrollState)
+    val latestReadingState by rememberUpdatedState(readingState)
+    val latestTextLayout by rememberUpdatedState(textLayout)
+    val latestViewportSize by rememberUpdatedState(viewportSize)
+    val latestOnVersionRestoreConsumed by rememberUpdatedState(onVersionRestoreConsumed)
+    val latestOnCenteredAnchorChanged by rememberUpdatedState(onCenteredAnchorChanged)
     readingState.contentInset = with(LocalDensity.current) { 12.dp.roundToPx() }
 
     val layoutStyle = CloudSessionManager.readerLayoutStyle
@@ -168,6 +178,14 @@ internal fun BibleScriptures(
             highlightEnd = highlightEnd,
         )
     }
+    val latestRenderedContent by rememberUpdatedState(renderedContent)
+
+    var lastConsumedVersionRestoreId by remember { mutableStateOf(-1L) }
+    val hasActiveVersionRestore = pendingVersionRestore != null &&
+        pendingVersionRestore.id != lastConsumedVersionRestoreId &&
+        chapters.bookId == pendingVersionRestore.bookId &&
+        chapters.chapterId == pendingVersionRestore.chapterId &&
+        chapters.version.equals(pendingVersionRestore.targetVersion, ignoreCase = true)
 
     LaunchedEffect(scrollState, readingState) {
         var interactionActive = false
@@ -181,33 +199,144 @@ internal fun BibleScriptures(
         }
     }
 
+    LaunchedEffect(
+        scrollState,
+        readingState,
+        textLayout,
+        viewportSize,
+        renderedContent,
+        hasActiveVersionRestore,
+    ) {
+        val layout = textLayout ?: return@LaunchedEffect
+        val content = renderedContent ?: return@LaunchedEffect
+        if (viewportSize.height <= 0 || hasActiveVersionRestore) return@LaunchedEffect
+        snapshotFlow {
+            Triple(scrollState.value, scrollState.maxValue, readingState.restorationGeneration)
+        }.collect { (scrollVal, maxVal, _) ->
+            if (!readingState.restoring &&
+                !readingState.zooming &&
+                !readingState.awaitingZoomRestore &&
+                readingState.pendingCenteredRestore == null
+            ) {
+                captureCenteredReadingAnchor(
+                    scrollOffset = scrollVal,
+                    maxScroll = maxVal,
+                    viewportHeight = viewportSize.height,
+                    contentInset = readingState.contentInset,
+                    textLayout = layout,
+                    verseRanges = content.verseRanges,
+                )?.let { latestOnCenteredAnchorChanged(it) }
+            }
+        }
+    }
+
     // Wait for the scroll container's new range before restoring the visible text.
     // Keep our own restoration out of the capture flow to avoid cumulative drift.
-    LaunchedEffect(textLayout, viewportSize, selectedFontSize, readingState.zoomReleaseGeneration, readingState) {
-        val layout = textLayout ?: return@LaunchedEffect
+    val composedTextLayout = textLayout
+    val composedViewportSize = viewportSize
+    LaunchedEffect(composedTextLayout, composedViewportSize, selectedFontSize, readingState.zoomReleaseGeneration, readingState) {
+        val layout = composedTextLayout ?: return@LaunchedEffect
         if (BibleState.pendingTargetVerse != null &&
             BibleState.pendingTargetBookId.equals(BibleState.selectedBook.bookId, ignoreCase = true) &&
             BibleState.pendingTargetChapter == chapters.chapterId
         ) {
             return@LaunchedEffect
         }
+        if (hasActiveVersionRestore) return@LaunchedEffect
         // A release can arrive before the final font change has been measured.
         // Only the effect for that measured font may unlock anchor capture.
         if (layout.layoutInput.style.fontSize != selectedFontSize.sp) return@LaunchedEffect
-        val viewport = viewportSize
+        val viewport = composedViewportSize
         val zoomGeneration = readingState.zoomReleaseGeneration
         try {
             withFrameNanos { }
-            scrollState.scrollTo(readingState.scrollOffset(layout))
-            readingState.restoredScrollOffset = scrollState.value
-            withFrameNanos { }
+            if (scrollState.maxValue == Int.MAX_VALUE) {
+                snapshotFlow { scrollState.maxValue }.first { it != Int.MAX_VALUE }
+            }
+            val centeredRestore = readingState.pendingCenteredRestore
+            if (centeredRestore != null) {
+                val targetScroll = resolveCenteredScrollOffset(
+                    anchor = centeredRestore,
+                    textLayout = layout,
+                    verseRanges = latestRenderedContent?.verseRanges.orEmpty(),
+                    viewportHeight = viewport.height,
+                    contentInset = readingState.contentInset,
+                    maxScroll = scrollState.maxValue,
+                    preferVerse = false,
+                )
+                scrollState.scrollTo(targetScroll)
+                readingState.syncTopAnchorAfterCenteredRestore(scrollState.value, layout)
+                readingState.pendingCenteredRestore = null
+                withFrameNanos { }
+            } else {
+                scrollState.scrollTo(readingState.scrollOffset(layout))
+                readingState.restoredScrollOffset = scrollState.value
+                withFrameNanos { }
+            }
         } finally {
             if (textLayout === layout && viewportSize == viewport &&
                 zoomGeneration == readingState.zoomReleaseGeneration) {
-                readingState.restoring = false
+                readingState.markRestoreFinished()
                 if (!readingState.zooming) readingState.awaitingZoomRestore = false
             }
         }
+    }
+
+    val composedRenderedContent = renderedContent
+    LaunchedEffect(
+        composedTextLayout,
+        composedViewportSize,
+        composedRenderedContent,
+        pendingVersionRestore?.id,
+        chapters.version,
+    ) {
+        val pending = pendingVersionRestore ?: return@LaunchedEffect
+        if (pending.id == lastConsumedVersionRestoreId) return@LaunchedEffect
+        val layout = composedTextLayout ?: return@LaunchedEffect
+        val content = composedRenderedContent ?: return@LaunchedEffect
+        if (composedViewportSize.height <= 0) return@LaunchedEffect
+        if (chapters.bookId != pending.bookId ||
+            chapters.chapterId != pending.chapterId ||
+            !chapters.version.equals(pending.targetVersion, ignoreCase = true)
+        ) {
+            return@LaunchedEffect
+        }
+        if (BibleState.pendingTargetVerse != null &&
+            BibleState.pendingTargetBookId.equals(BibleState.selectedBook.bookId, ignoreCase = true) &&
+            BibleState.pendingTargetChapter == chapters.chapterId
+        ) {
+            lastConsumedVersionRestoreId = pending.id
+            latestOnVersionRestoreConsumed(pending.id)
+            return@LaunchedEffect
+        }
+
+        readingState.restoring = true
+        withFrameNanos { }
+        if (scrollState.maxValue == Int.MAX_VALUE) {
+            snapshotFlow { scrollState.maxValue }.first { it != Int.MAX_VALUE }
+        }
+        val targetScroll = resolveCenteredScrollOffset(
+            anchor = pending.anchor,
+            textLayout = layout,
+            verseRanges = content.verseRanges,
+            viewportHeight = composedViewportSize.height,
+            contentInset = readingState.contentInset,
+            maxScroll = scrollState.maxValue,
+            preferVerse = true,
+        )
+        scrollState.scrollTo(targetScroll)
+        readingState.syncTopAnchorAfterCenteredRestore(scrollState.value, layout)
+        withFrameNanos { }
+        lastConsumedVersionRestoreId = pending.id
+        latestOnVersionRestoreConsumed(pending.id)
+        captureCenteredReadingAnchor(
+            scrollOffset = scrollState.value,
+            maxScroll = scrollState.maxValue,
+            viewportHeight = composedViewportSize.height,
+            contentInset = readingState.contentInset,
+            textLayout = layout,
+            verseRanges = content.verseRanges,
+        )?.let { latestOnCenteredAnchorChanged(it) }
     }
 
     LaunchedEffect(
@@ -267,6 +396,7 @@ internal fun BibleScriptures(
             readingState.restoredScrollOffset = null
             readingState.capture(scrollState.value)
             readingState.restoredScrollOffset = scrollState.value
+            readingState.markRestoreFinished()
         }
         BibleState.clearPendingTargetVerse()
     }
@@ -343,6 +473,25 @@ internal fun BibleScriptures(
                         } else {
                             previousFontSize = currentFontSize
                             largeFontSize
+                        }
+                        if (nextSize != currentFontSize) {
+                            val layout = latestTextLayout
+                            val viewport = latestViewportSize
+                            val state = latestReadingState
+                            val scroll = latestScrollState
+                            val centered = if (layout != null && viewport.height > 0) {
+                                captureCenteredReadingAnchor(
+                                    scrollOffset = scroll.value,
+                                    maxScroll = scroll.maxValue,
+                                    viewportHeight = viewport.height,
+                                    contentInset = state.contentInset,
+                                    textLayout = layout,
+                                    verseRanges = latestRenderedContent?.verseRanges.orEmpty(),
+                                )
+                            } else {
+                                null
+                            }
+                            state.beginCenteredFontChange(centered)
                         }
                         AnalyticsTracker.track(
                             "scripture_double_tap_zoom",
@@ -421,7 +570,7 @@ internal fun buildScriptureContent(
     val cleanVerses = chapters.verses.filter { !it.t.isNullOrBlank() }
     if (cleanVerses.isEmpty() || layoutStyle == "classic_inline") {
         val rawText = chapters.text ?: return null
-        val verseRanges = mutableMapOf<Int, IntRange>()
+        val verseRanges = extractVerseRangesFromRawText(rawText, activeVersion).toMutableMap()
         val annotated = buildAnnotatedString {
             append(rawText)
             if (redLetterEnabled && cleanVerses.isNotEmpty()) {
@@ -487,6 +636,7 @@ internal fun buildScriptureContent(
             val verseText = verse.t?.trim().orEmpty()
             val verseLabel = verse.v?.trim().orEmpty()
             val verseNum = verseLabel.toIntOrNull()
+                ?: verseLabel.takeWhile { it.isDigit() }.toIntOrNull()
             val isHighlighted = highlightStart != null && highlightEnd != null &&
                 verseNum != null && verseNum in highlightStart..highlightEnd
 
@@ -591,4 +741,33 @@ private fun sameTextGeometry(previous: TextLayoutResult?, next: TextLayoutResult
             previous.getLineTop(line) == next.getLineTop(line) &&
             previous.getLineBottom(line) == next.getLineBottom(line)
     }
+}
+
+internal fun extractVerseRangesFromRawText(rawText: String, version: String): Map<Int, IntRange> {
+    if (rawText.isBlank()) return emptyMap()
+    val isSvd = version.equals("SVD", ignoreCase = true)
+    val pattern = if (isSvd) Regex("(?:^|\\n)(\\d+)\\s") else Regex("\\[(\\d+)]")
+    val starts = pattern.findAll(rawText).mapNotNull { match ->
+        val verseNum = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+        val startIdx = if (isSvd && rawText[match.range.first] == '\n') {
+            match.range.first + 1
+        } else {
+            match.range.first
+        }
+        verseNum to startIdx
+    }.toList()
+    if (starts.isEmpty()) return emptyMap()
+    val ranges = LinkedHashMap<Int, IntRange>(starts.size)
+    for (i in starts.indices) {
+        val (verseNum, startIdx) = starts[i]
+        val nextStart = if (i + 1 < starts.size) starts[i + 1].second else rawText.length
+        var endExclusive = nextStart
+        while (endExclusive > startIdx && rawText[endExclusive - 1].isWhitespace()) {
+            endExclusive--
+        }
+        if (endExclusive > startIdx) {
+            ranges[verseNum] = startIdx until endExclusive
+        }
+    }
+    return ranges
 }
