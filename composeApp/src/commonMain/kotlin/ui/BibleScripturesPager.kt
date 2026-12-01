@@ -139,9 +139,16 @@ internal fun BibleScripturesPager(
 
     key(selectedBook.bookId) {
         val scope = rememberCoroutineScope()
+        val versionAnchorTracker = remember { VersionSwitchAnchorTracker() }
         val pagerState = rememberPagerState(
             initialPage = if (sameBook) ((chapters.chapterId ?: 1) - 1).coerceIn(0, chapterCount - 1) else 0,
             pageCount = { chapterCount }
+        )
+        val activePendingVersionRestore = versionAnchorTracker.sync(
+            bookId = bookId,
+            chapterId = pagerState.settledPage + 1,
+            bibleVersion = bibleVersion,
+            showAISummary = showAISummary,
         )
 
         LaunchedEffect(BibleState.navigationGeneration) {
@@ -502,6 +509,19 @@ internal fun BibleScripturesPager(
                                     onFontSizeChanged = { BibleState.selectedFontSize = it },
                                     readingState = readingState,
                                     onFontGestureUsed = { dismissGestureTutorial("gesture") },
+                                    pendingVersionRestore = activePendingVersionRestore.takeIf { isChapterReady },
+                                    onVersionRestoreConsumed = { versionAnchorTracker.consumePendingRestore(it) },
+                                    onCenteredAnchorChanged = { anchor ->
+                                        if (isChapterReady) {
+                                            versionAnchorTracker.recordAnchor(
+                                                bookId = bookId,
+                                                chapterId = targetChapter,
+                                                contentVersion = chapters.version.orEmpty(),
+                                                activeBibleVersion = bibleVersion,
+                                                anchor = anchor,
+                                            )
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -549,6 +569,93 @@ internal fun nextCanonicalBook(book: BookData, books: List<BookData>): BookData?
     val ordinal = bookNumberForUsfm(book.bookId) ?: return null
     val nextUsfm = usfmForBookNumber(ordinal + 1) ?: return null
     return books.firstOrNull { it.bookId.equals(nextUsfm, ignoreCase = true) }
+}
+
+private class VersionSwitchAnchorTracker {
+    private var lastBookId: Int? = null
+    private var lastChapterId: Int? = null
+    private var lastVersion: String? = null
+    private var latestAnchor: CenteredReadingAnchor? = null
+    private var latestAnchorBookId: Int? = null
+    private var latestAnchorChapterId: Int? = null
+    private var latestAnchorVersion: String? = null
+    private var pendingRestore: PendingVersionScrollRestore? = null
+    private var nextRestoreId = 0L
+
+    fun sync(
+        bookId: Int,
+        chapterId: Int,
+        bibleVersion: String,
+        showAISummary: Boolean,
+    ): PendingVersionScrollRestore? {
+        if (lastBookId != bookId || lastChapterId != chapterId) {
+            pendingRestore = null
+            lastBookId = bookId
+            lastChapterId = chapterId
+            lastVersion = bibleVersion
+        } else {
+            val previousVersion = lastVersion
+            if (previousVersion != null && !previousVersion.equals(bibleVersion, ignoreCase = true)) {
+                lastVersion = bibleVersion
+                if (!showAISummary) {
+                    val existingPending = pendingRestore
+                    if (existingPending != null &&
+                        existingPending.bookId == bookId &&
+                        existingPending.chapterId == chapterId
+                    ) {
+                        pendingRestore = existingPending.copy(
+                            id = ++nextRestoreId,
+                            targetVersion = bibleVersion,
+                        )
+                    } else {
+                        val captured = latestAnchor
+                        if (captured != null &&
+                            !captured.atTop &&
+                            latestAnchorBookId == bookId &&
+                            latestAnchorChapterId == chapterId &&
+                            latestAnchorVersion.equals(previousVersion, ignoreCase = true)
+                        ) {
+                            pendingRestore = PendingVersionScrollRestore(
+                                id = ++nextRestoreId,
+                                bookId = bookId,
+                                chapterId = chapterId,
+                                targetVersion = bibleVersion,
+                                anchor = captured,
+                            )
+                        }
+                    }
+                }
+            } else if (previousVersion == null) {
+                lastVersion = bibleVersion
+            }
+        }
+        return pendingRestore?.takeIf {
+            it.bookId == bookId &&
+                it.chapterId == chapterId &&
+                it.targetVersion.equals(bibleVersion, ignoreCase = true)
+        }
+    }
+
+    fun recordAnchor(
+        bookId: Int,
+        chapterId: Int,
+        contentVersion: String,
+        activeBibleVersion: String,
+        anchor: CenteredReadingAnchor,
+    ) {
+        if (pendingRestore != null) return
+        if (!contentVersion.equals(activeBibleVersion, ignoreCase = true)) return
+        latestAnchor = anchor
+        latestAnchorBookId = bookId
+        latestAnchorChapterId = chapterId
+        latestAnchorVersion = contentVersion
+    }
+
+    fun consumePendingRestore(id: Long) {
+        if (pendingRestore?.id == id) {
+            pendingRestore = null
+        }
+    }
 }
 
 @Composable
