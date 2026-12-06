@@ -6,7 +6,24 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-ANDROID_SERIAL="${ANDROID_SERIAL:-RFCX6079CEY}"
+
+detect_android_serial() {
+  local connected
+  connected="$(adb devices | awk '$2 == "device" {print $1}')"
+  if [[ -z "$connected" ]]; then
+    echo ""
+    return
+  fi
+  for preferred in R5CN20PDLEX RFCX6079CEY; do
+    if grep -qx "$preferred" <<< "$connected"; then
+      echo "$preferred"
+      return
+    fi
+  done
+  awk 'NR==1{print}' <<< "$connected"
+}
+
+ANDROID_SERIAL="${ANDROID_SERIAL:-$(detect_android_serial)}"
 IOS_DEST_UDID="${IOS_DEST_UDID:-00008110-000C45361E6A801E}"
 IOS_COREDEVICE_ID="${IOS_COREDEVICE_ID:-95CDFEC8-C23D-5FB7-842F-D406A6630AA6}"
 ASC_KEY_PATH="${ASC_KEY_PATH:-/Users/phillipsk7461/Desktop/BibleBible-Cloud-Signing/AuthKey_8WY897B3M2.p8}"
@@ -22,13 +39,15 @@ install_android() {
   local apk="androidApp/build/outputs/apk/v3Debug/androidApp-v3Debug.apk"
   local aapt2
   aapt2="$(ls -1 "$HOME"/Library/Android/sdk/build-tools/*/aapt2 | sort -V | tail -n 1)"
-  "$aapt2" dump badging "$apk" | head -n 6
-  if adb devices | awk '{print $1}' | grep -qx "$ANDROID_SERIAL"; then
+  local badging
+  badging="$("$aapt2" dump badging "$apk")"
+  grep -E "^(package:|application-label:|application-label-en)" <<< "$badging" || true
+  if [[ -n "$ANDROID_SERIAL" ]] && adb devices | awk '{print $1}' | grep -qx "$ANDROID_SERIAL"; then
     echo "==> Installing $apk onto Samsung ($ANDROID_SERIAL)..."
     adb -s "$ANDROID_SERIAL" install -r --user 0 "$apk"
     adb -s "$ANDROID_SERIAL" shell am start --user 0 -n "email.kevinphillips.biblebible.v3/email.kevinphillips.biblebible.MainActivity"
   else
-    echo "Android device $ANDROID_SERIAL not connected; built $apk cleanly."
+    echo "No connected Android device found; built $apk cleanly."
   fi
 }
 

@@ -2,9 +2,7 @@ package data.auth
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import kotlin.native.concurrent.ThreadLocal
 
-@ThreadLocal
 internal object IosOAuthBridgeRegistry {
     var appleSignInHandler: (((idToken: String?, rawNonce: String?, error: String?) -> Unit) -> Unit)? = null
     var googleSignInHandler: ((clientId: String, onResult: (idToken: String?, error: String?) -> Unit) -> Unit)? = null
@@ -18,12 +16,9 @@ internal actual object PlatformOAuthProvider {
         val handler = IosOAuthBridgeRegistry.googleSignInHandler
             ?: return Result.failure(
                 IllegalStateException(
-                    "Google Sign-In on iOS requires GOOGLE_IOS_CLIENT_ID and ASWebAuthenticationSession PKCE config. Use Sign in with Apple or Email sign-in."
+                    "Google Sign-In bridge is not registered on this iOS build."
                 )
             )
-        if (webClientId.isBlank()) {
-            return Result.failure(IllegalStateException("GOOGLE_IOS_CLIENT_ID is not configured on the backend yet."))
-        }
         return suspendCancellableCoroutine { cont ->
             handler(webClientId) { token, error ->
                 if (!cont.isActive) return@handler

@@ -4,9 +4,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal enum class SermonOutputMode(val wireValue: String, val label: String) {
-    BOTH("both", "Both (AI Recap + Voice Focus)"),
+    BOTH("both", "Both (AI Recap + DeepFilterNet3)"),
     AI_STUDIO_RECAP("ai_recap", "AI Studio Recap (Max 2m)"),
-    VOICE_FOCUS("voice_focus", "Option 3 Voice Focus"),
+    VOICE_FOCUS("voice_focus", "DeepFilterNet3 Voice Focus"),
     ;
 
     companion object {
@@ -77,6 +77,7 @@ internal data class SermonProcessResponseDto(
     @SerialName("keyTakeaway") val keyTakeaway: String = "",
     @SerialName("recapScript") val recapScript: String = "",
     @SerialName("scriptureTimestamps") val scriptureTimestamps: List<SermonScriptureTimestampDto> = emptyList(),
+    @SerialName("voiceFocusEngine") val voiceFocusEngine: String? = null,
     @SerialName("aiRecapAudioBase64") val aiRecapAudioBase64: String? = null,
     @SerialName("voiceFocusAudioBase64") val voiceFocusAudioBase64: String? = null,
     @SerialName("quota") val quota: SermonQuotaStatusDto? = null,
@@ -103,6 +104,7 @@ internal data class SavedSermonRecord(
     val keyTakeaway: String,
     val recapScript: String,
     val scriptureTimestamps: List<SermonScriptureTimestampDto> = emptyList(),
+    val voiceFocusEngine: String? = null,
 )
 
 internal sealed interface SermonProcessOutcome {

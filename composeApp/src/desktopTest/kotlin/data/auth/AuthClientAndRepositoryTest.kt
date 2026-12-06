@@ -5,6 +5,7 @@ import data.config.CloudAuthConfigDto
 import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
 import data.createHttpClient
+import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.security.ProtectedEndpoints
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,6 +33,7 @@ class AuthClientAndRepositoryTest {
     @AfterTest
     fun tearDown() = runTest {
         SecureTokenStore().clearRefreshToken()
+        DebugBuildFlag.overrideForTesting = null
         AuthRepository.resetForTesting()
         CloudSessionManager.resetForTesting()
     }
@@ -230,5 +232,19 @@ class AuthClientAndRepositoryTest {
         assertEquals("Password should be at least 6 characters.", FirebaseAuthRestClient.friendlyFirebaseMessage("WEAK_PASSWORD"))
         assertTrue(FirebaseAuthRestClient.friendlyFirebaseMessage("TOO_MANY_ATTEMPTS_TRY_LATER").contains("Too many attempts"))
         assertFalse(FirebaseAuthRestClient.friendlyFirebaseMessage("UNKNOWN_CODE").contains("\u2014"))
+    }
+
+    @Test
+    fun debugBypassIsGatedToDebugBuildsAndResetsCleanly() {
+        DebugBuildFlag.overrideForTesting = false
+        AuthRepository.enableDebugBypass()
+        assertFalse(AuthRepository.debugAuthBypassEnabled)
+
+        DebugBuildFlag.overrideForTesting = true
+        AuthRepository.enableDebugBypass()
+        assertTrue(AuthRepository.debugAuthBypassEnabled)
+
+        AuthRepository.disableDebugBypass()
+        assertFalse(AuthRepository.debugAuthBypassEnabled)
     }
 }

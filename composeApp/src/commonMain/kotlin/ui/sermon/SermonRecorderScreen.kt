@@ -178,7 +178,7 @@ internal fun SermonRecorderView(
                     strokeWidth = 3.5.dp,
                 )
                 Text(
-                    text = "Skipping worship songs and normalizing to -19 LUFS...",
+                    text = "Running DeepFilterNet3 de-reverb, skipping worship songs, and normalizing to -19 LUFS...",
                     color = Color(0xFFCBD5E1),
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
@@ -275,7 +275,7 @@ internal fun SermonRecorderView(
                             text = when (mode) {
                                 SermonOutputMode.BOTH -> "Both Tracks"
                                 SermonOutputMode.AI_STUDIO_RECAP -> "AI Recap"
-                                SermonOutputMode.VOICE_FOCUS -> "Voice Focus"
+                                SermonOutputMode.VOICE_FOCUS -> "DeepFilterNet3"
                             },
                             color = if (selected) gold else Color(0xFFCBD5E1),
                             fontSize = 11.5.sp,

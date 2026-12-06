@@ -38,7 +38,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlin.native.concurrent.ThreadLocal
 
 private val validBookShimmerStyles = setOf(
     "soft_gold_sheen",
@@ -164,7 +163,6 @@ internal data class CloudTokenResponseDto(
     override fun toString(): String = "CloudTokenResponseDto(tier=$tier, attested=$attested, sessionToken=[redacted])"
 }
 
-@ThreadLocal
 internal object CloudSessionManager {
     private var gatewayUrlOverride: String? = null
     internal var customAttesterForTesting: (suspend (String) -> ClientAttestationDto?)? = null

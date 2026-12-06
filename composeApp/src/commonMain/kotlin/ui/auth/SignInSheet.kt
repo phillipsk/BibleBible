@@ -51,6 +51,7 @@ import data.auth.AuthRepository
 import data.auth.AuthState
 import data.auth.PlatformOAuthProvider
 import data.config.CloudSessionManager
+import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.launch
 import ui.GoldSpinningProgressIndicator
 
@@ -352,12 +353,16 @@ internal fun SignInDialog(
                     }
 
                     if (PlatformOAuthProvider.isGoogleSignInSupported) {
-                        val webClientId = CloudSessionManager.authConfig?.googleWebClientId.orEmpty()
                         OutlinedButton(
                             enabled = !isLoading,
                             onClick = {
                                 scope.launch {
-                                    PlatformOAuthProvider.requestGoogleIdToken(webClientId)
+                                    var resolvedClientId = CloudSessionManager.authConfig?.googleWebClientId.orEmpty()
+                                    if (resolvedClientId.isBlank()) {
+                                        runCatching { CloudSessionManager.initializeStartupConfig() }
+                                        resolvedClientId = CloudSessionManager.authConfig?.googleWebClientId.orEmpty()
+                                    }
+                                    PlatformOAuthProvider.requestGoogleIdToken(resolvedClientId)
                                         .onSuccess { idToken ->
                                             AuthRepository.signInWithGoogle(idToken)
                                         }
@@ -375,6 +380,27 @@ internal fun SignInDialog(
                         ) {
                             Text("Continue with Google", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
+                    }
+                }
+
+                if (DebugBuildFlag.isDebug) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        enabled = !isLoading,
+                        onClick = {
+                            AuthRepository.enableDebugBypass()
+                            onDismissRequest()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sign_in_debug_skip_btn"),
+                    ) {
+                        Text(
+                            text = "Skip Sign-In (V3 Debug Test)",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }

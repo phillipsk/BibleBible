@@ -92,3 +92,30 @@ internal val httpClientCloudGateway: HttpClient by lazy {
     )
     createHttpClient(config)
 }
+
+internal val httpClientFirebaseAuth: HttpClient by lazy {
+    val enableLogging = !BibleState.RELEASE_BUILD
+    val configure: HttpClientConfig<*>.() -> Unit = {
+        followRedirects = false
+        install(HttpTimeout) {
+            requestTimeoutMillis = TIMEOUT_LIMIT
+            connectTimeoutMillis = TIMEOUT_LIMIT
+            socketTimeoutMillis = TIMEOUT_LIMIT
+        }
+        if (enableLogging) {
+            install(Logging) {
+                this.logger = Logger.SIMPLE
+                level = LogLevel.INFO
+                sanitizeHeader { it.equals(HttpHeaders.Authorization, ignoreCase = true) }
+            }
+        }
+        install(ContentNegotiation) {
+            json(Json {
+                prettyPrint = true
+                isLenient = true
+                ignoreUnknownKeys = true
+            })
+        }
+    }
+    HttpClient(configure)
+}

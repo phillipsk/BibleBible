@@ -60,7 +60,7 @@ import ui.audio.rememberPlatformChapterAudioPlayer
 
 private enum class SermonTrackSelection(val label: String) {
     AI_RECAP("AI Studio Recap"),
-    VOICE_FOCUS("Voice Focus"),
+    VOICE_FOCUS("DeepFilterNet3"),
     ORIGINAL("Local Recording"),
 }
 
@@ -240,7 +240,10 @@ internal fun SermonCompanionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                val quotaText = if (quota != null) {
+                val debugBypass = AuthRepository.debugAuthBypassEnabled
+                val quotaText = if (debugBypass) {
+                    "Debug Test Mode (Auth Skipped) · DeepFilterNet3 Live"
+                } else if (quota != null) {
                     "${quota.remaining.thisWeek} of ${quota.limits.maxPerWeek} recaps left this week (${if (quota.isSignedIn) "Signed In" else "Guest Trial"})"
                 } else if (isSignedIn) {
                     "Signed In Tier: 1 recap/day, up to 3/week"
@@ -349,8 +352,18 @@ internal fun SermonCompanionScreen(
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
                             )
+                            val engineBadge = when {
+                                activeSermon.localVoiceFocusPath == null -> null
+                                activeSermon.voiceFocusEngine == "ffmpeg_option3" -> "FFmpeg Option 3 Fallback · -19 LUFS"
+                                else -> "DeepFilterNet3 Neural · -19 LUFS"
+                            }
                             Text(
-                                text = "${(activeSermon.spokenDurationSec / 60)}m preaching · ${(activeSermon.musicSkippedSec / 60)}m music skipped · Stored on device",
+                                text = listOfNotNull(
+                                    "${(activeSermon.spokenDurationSec / 60)}m preaching",
+                                    "${(activeSermon.musicSkippedSec / 60)}m music skipped",
+                                    engineBadge,
+                                    "Stored on device",
+                                ).joinToString(" · "),
                                 color = gold,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,

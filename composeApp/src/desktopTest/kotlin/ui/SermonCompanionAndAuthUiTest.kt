@@ -25,11 +25,13 @@ import data.bible.json.BUNDLED_BIBLE_BOOKS_JSON
 import data.config.CloudFeatureFlagsDto
 import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
+import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.serialization.json.Json
 import ui.auth.SignInDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -37,6 +39,7 @@ class SermonCompanionAndAuthUiTest {
 
     @AfterTest
     fun resetState() {
+        DebugBuildFlag.overrideForTesting = null
         AuthRepository.resetForTesting()
         CloudSessionManager.resetForTesting()
         BibleState.showSermonCompanion = false
@@ -195,5 +198,35 @@ class SermonCompanionAndAuthUiTest {
         onNodeWithTag("sign_in_mode_toggle").performClick()
         onAllNodesWithText("Create Account").onFirst().assertIsDisplayed()
         onNodeWithText("Name (optional)").assertIsDisplayed()
+    }
+
+    @Test
+    fun signInDialogShowsDebugSkipButtonOnlyWhenDebugBuild() = runComposeUiTest {
+        DebugBuildFlag.overrideForTesting = false
+        setContent {
+            BibleBibleTheme {
+                SignInDialog(onDismissRequest = {})
+            }
+        }
+        onNodeWithTag("sign_in_debug_skip_btn").assertDoesNotExist()
+    }
+
+    @Test
+    fun signInDialogDebugSkipButtonEnablesBypassAndDismisses() = runComposeUiTest {
+        DebugBuildFlag.overrideForTesting = true
+        var dismissed = false
+        setContent {
+            BibleBibleTheme {
+                SignInDialog(onDismissRequest = { dismissed = true })
+            }
+        }
+        onNodeWithTag("sign_in_debug_skip_btn").assertIsDisplayed()
+        onNodeWithText("Skip Sign-In (V3 Debug Test)").assertIsDisplayed()
+        onNodeWithTag("sign_in_debug_skip_btn").performClick()
+        runOnIdle {
+            assertTrue(AuthRepository.debugAuthBypassEnabled)
+            assertTrue(dismissed)
+        }
+        assertFalse(AuthRepository.isSignedIn)
     }
 }

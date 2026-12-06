@@ -1,6 +1,6 @@
 package data.auth
 
-import data.httpClientCloudGateway
+import data.httpClientFirebaseAuth
 import io.github.aakira.napier.Napier
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -32,7 +32,7 @@ private data class FirebaseErrorDetailDto(
 )
 
 internal class FirebaseAuthRestClient(
-    private val client: HttpClient = httpClientCloudGateway,
+    private val client: HttpClient = httpClientFirebaseAuth,
     private val apiKeyProvider: () -> String,
 ) {
     private val identityToolkitBase = "https://identitytoolkit.googleapis.com/v1/accounts"

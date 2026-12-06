@@ -14,6 +14,7 @@ import email.kevinphillips.biblebible.security.ProtectedEndpoints
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -29,7 +30,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
-import kotlin.native.concurrent.ThreadLocal
 
 internal interface SermonStore {
     fun listAll(): List<SavedSermonRecord>
@@ -158,7 +158,6 @@ internal class SqlDelightSermonStore : SermonStore {
     }
 }
 
-@ThreadLocal
 internal object SermonRepository {
     private val defaultStore: SermonStore by lazy { SqlDelightSermonStore() }
     private var overrideStore: SermonStore? = null
@@ -269,6 +268,11 @@ internal object SermonRepository {
                 client().post {
                     expectSuccess = false
                     url(endpoint)
+                    timeout {
+                        requestTimeoutMillis = 180_000L
+                        socketTimeoutMillis = 180_000L
+                        connectTimeoutMillis = 30_000L
+                    }
                     header(HttpHeaders.Authorization, "Bearer $token")
                     header(ProtectedEndpoints.headerClientPlatform(), getPlatformName())
                     header(ProtectedEndpoints.headerClientDeviceId(), AnalyticsTracker.deviceId)
@@ -328,6 +332,7 @@ internal object SermonRepository {
                 keyTakeaway = dto.keyTakeaway,
                 recapScript = dto.recapScript,
                 scriptureTimestamps = dto.scriptureTimestamps,
+                voiceFocusEngine = dto.voiceFocusEngine,
             )
             store().save(saved)
             loadLocalSermons()

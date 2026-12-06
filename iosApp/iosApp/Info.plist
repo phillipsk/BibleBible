@@ -47,6 +47,19 @@
 	</array>
 	<key>FirebaseAppDelegateProxyEnabled</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.687901748717-jovu5kb4m60434vjgn4tnm2q3v36cv69</string>
+				<string>com.googleusercontent.apps.687901748717-j6et7p1s7o2o85ill5iitd8e9dcdlams</string>
+				<string>com.googleusercontent.apps.687901748717-h4mlqoaktckm2u3q96p8k4bcdsienjct</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>armv7</string>

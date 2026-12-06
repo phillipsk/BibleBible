@@ -79,6 +79,12 @@ fun registerIosAppleSignInBridge(
     IosOAuthBridgeRegistry.appleSignInHandler = appleSignIn
 }
 
+fun registerIosGoogleSignInBridge(
+    googleSignIn: (String, (String?, String?) -> Unit) -> Unit,
+) {
+    IosOAuthBridgeRegistry.googleSignInHandler = googleSignIn
+}
+
 fun MainViewController(): UIViewController {
     val processInfo = NSProcessInfo.processInfo
     val hasDemoArg = processInfo.arguments.any { it.toString() == "--auto-demo" }

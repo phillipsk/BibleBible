@@ -32,6 +32,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         }
         FoundationModelsBridge.register()
         AppleSignInBridge.register()
+        GoogleSignInBridge.register()
 
         topicObserver = NotificationCenter.default.addObserver(
             forName: NSNotification.Name("BibleBiblePushTopicsChanged"),
@@ -236,6 +237,184 @@ enum AppleSignInBridge {
                 activeCoordinator = coordinator
                 coordinator.start { idToken, rawNonce, error in
                     callback(idToken, rawNonce, error)
+                    activeCoordinator = nil
+                }
+            }
+        }
+    }
+}
+
+final class GoogleSignInCoordinator: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var authSession: ASWebAuthenticationSession?
+    private var completion: ((String?, String?) -> Void)?
+
+    private static let clientIdsByBundle: [String: String] = [
+        "email.kevinphillips.biblebible.v3": "687901748717-jovu5kb4m60434vjgn4tnm2q3v36cv69.apps.googleusercontent.com",
+        "email.kevinphillips.biblebible.debug": "687901748717-j6et7p1s7o2o85ill5iitd8e9dcdlams.apps.googleusercontent.com",
+        "email.kevinphillips.biblebible": "687901748717-h4mlqoaktckm2u3q96p8k4bcdsienjct.apps.googleusercontent.com",
+    ]
+
+    func start(passedClientId: String, completion: @escaping (String?, String?) -> Void) {
+        self.completion = completion
+        let bundleId = Bundle.main.bundleIdentifier ?? "email.kevinphillips.biblebible.v3"
+        let trimmedPassed = passedClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let iosClientId = Self.clientIdsByBundle[bundleId]
+            ?? (trimmedPassed.isEmpty ? "687901748717-jovu5kb4m60434vjgn4tnm2q3v36cv69.apps.googleusercontent.com" : trimmedPassed)
+        let clientPrefix = iosClientId.replacingOccurrences(of: ".apps.googleusercontent.com", with: "")
+        let callbackScheme = "com.googleusercontent.apps.\(clientPrefix)"
+        let redirectUri = "\(callbackScheme):/oauth2redirect/google"
+        let codeVerifier = Self.randomUrlSafeString(length: 64)
+        let codeChallenge = Self.base64UrlSha256(codeVerifier)
+        let expectedState = Self.randomUrlSafeString(length: 24)
+
+        var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")
+        components?.queryItems = [
+            URLQueryItem(name: "client_id", value: iosClientId),
+            URLQueryItem(name: "redirect_uri", value: redirectUri),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "code_challenge", value: codeChallenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "state", value: expectedState),
+        ]
+        guard let authUrl = components?.url else {
+            finish(token: nil, error: "Unable to build Google Sign-In URL.")
+            return
+        }
+
+        let session = ASWebAuthenticationSession(url: authUrl, callbackURLScheme: callbackScheme) { [weak self] callbackURL, error in
+            guard let self else { return }
+            if let error {
+                if let asErr = error as? ASWebAuthenticationSessionError, asErr.code == .canceledLogin {
+                    self.finish(token: nil, error: "Google Sign-In cancelled.")
+                } else {
+                    self.finish(token: nil, error: error.localizedDescription)
+                }
+                return
+            }
+            guard let callbackURL,
+                  let parsed = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false) else {
+                self.finish(token: nil, error: "Invalid Google Sign-In callback URL.")
+                return
+            }
+            let pairs = (parsed.queryItems ?? []).compactMap { item in
+                item.value.map { (item.name, $0) }
+            }
+            let items = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+            if let errMsg = items["error"] {
+                self.finish(token: nil, error: "Google Sign-In error: \(errMsg)")
+                return
+            }
+            guard items["state"] == expectedState, let code = items["code"], !code.isEmpty else {
+                self.finish(token: nil, error: "Google Sign-In verification failed.")
+                return
+            }
+            self.exchangeCodeForIdToken(
+                code: code,
+                clientId: iosClientId,
+                redirectUri: redirectUri,
+                codeVerifier: codeVerifier
+            )
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        self.authSession = session
+        if !session.start() {
+            finish(token: nil, error: "Unable to start Google Sign-In session.")
+        }
+    }
+
+    private func exchangeCodeForIdToken(
+        code: String,
+        clientId: String,
+        redirectUri: String,
+        codeVerifier: String
+    ) {
+        guard let tokenUrl = URL(string: "https://oauth2.googleapis.com/token") else {
+            finish(token: nil, error: "Invalid Google token URL.")
+            return
+        }
+        var bodyComponents = URLComponents()
+        bodyComponents.queryItems = [
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "client_id", value: clientId),
+            URLQueryItem(name: "redirect_uri", value: redirectUri),
+            URLQueryItem(name: "code_verifier", value: codeVerifier),
+            URLQueryItem(name: "grant_type", value: "authorization_code"),
+        ]
+        var request = URLRequest(url: tokenUrl)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = (bodyComponents.percentEncodedQuery ?? "").data(using: .utf8)
+
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+            guard let self else { return }
+            if let error {
+                self.finish(token: nil, error: error.localizedDescription)
+                return
+            }
+            guard let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                self.finish(token: nil, error: "Invalid Google token response.")
+                return
+            }
+            if let idToken = json["id_token"] as? String, !idToken.isEmpty {
+                self.finish(token: idToken, error: nil)
+            } else {
+                let errDesc = (json["error_description"] as? String)
+                    ?? (json["error"] as? String)
+                    ?? "Google ID token missing in response."
+                self.finish(token: nil, error: errDesc)
+            }
+        }.resume()
+    }
+
+    private func finish(token: String?, error: String?) {
+        DispatchQueue.main.async {
+            self.authSession = nil
+            self.completion?(token, error)
+            self.completion = nil
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+    }
+
+    private static func base64UrlSha256(_ input: String) -> String {
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return Data(digest).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func randomUrlSafeString(length: Int) -> String {
+        let charset = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        var result = ""
+        while result.count < length {
+            var byte: UInt8 = 0
+            let status = SecRandomCopyBytes(kSecRandomDefault, 1, &byte)
+            let idx = status == errSecSuccess ? Int(byte) % charset.count : Int.random(in: 0..<charset.count)
+            result.append(charset[idx])
+        }
+        return result
+    }
+}
+
+enum GoogleSignInBridge {
+    private static var activeCoordinator: GoogleSignInCoordinator?
+
+    static func register() {
+        MainViewControllerKt.registerIosGoogleSignInBridge { clientId, callback in
+            DispatchQueue.main.async {
+                let coordinator = GoogleSignInCoordinator()
+                activeCoordinator = coordinator
+                coordinator.start(passedClientId: clientId) { idToken, error in
+                    callback(idToken, error)
                     activeCoordinator = nil
                 }
             }

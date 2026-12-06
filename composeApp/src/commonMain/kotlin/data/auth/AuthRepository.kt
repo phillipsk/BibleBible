@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import data.analytics.AnalyticsTracker
 import data.config.CloudSessionManager
 import data.httpClientCloudGateway
+import data.httpClientFirebaseAuth
+import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.getPlatformName
 import email.kevinphillips.biblebible.security.ProtectedEndpoints
 import io.github.aakira.napier.Napier
@@ -25,9 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
-import kotlin.native.concurrent.ThreadLocal
 
-@ThreadLocal
 internal object AuthRepository {
     private var restClient: FirebaseAuthRestClient? = null
     private var tokenStore: SecureTokenStore = SecureTokenStore()
@@ -36,18 +36,40 @@ internal object AuthRepository {
     var authState: AuthState by mutableStateOf(AuthState.SignedOut)
         private set
 
+    var debugAuthBypassEnabled: Boolean by mutableStateOf(false)
+        private set
+
     val currentUser: AuthUser?
         get() = (authState as? AuthState.SignedIn)?.user
 
     val isSignedIn: Boolean
         get() = currentUser != null
 
+    fun enableDebugBypass() {
+        if (!DebugBuildFlag.isDebug) return
+        debugAuthBypassEnabled = true
+        authState = AuthState.SignedOut
+    }
+
+    fun disableDebugBypass() {
+        debugAuthBypassEnabled = false
+    }
+
     private fun getRestClient(): FirebaseAuthRestClient {
         restClient?.let { return it }
-        val client = gatewayHttpClient ?: httpClientCloudGateway
+        val client = gatewayHttpClient ?: httpClientFirebaseAuth
         return FirebaseAuthRestClient(client) {
             CloudSessionManager.authConfig?.firebaseApiKey.orEmpty()
         }.also { restClient = it }
+    }
+
+    private suspend fun ensureAuthConfigLoaded() {
+        val existing = CloudSessionManager.authConfig
+        if (existing == null || existing.firebaseApiKey.isBlank()) {
+            runCatching {
+                CloudSessionManager.initializeStartupConfig(gatewayHttpClient ?: httpClientCloudGateway)
+            }
+        }
     }
 
     internal fun configureForTesting(
@@ -63,6 +85,7 @@ internal object AuthRepository {
     internal fun resetForTesting() {
         restClient = null
         gatewayHttpClient = null
+        debugAuthBypassEnabled = false
         authState = AuthState.SignedOut
     }
 
@@ -77,6 +100,7 @@ internal object AuthRepository {
         val storedRefresh = runCatching { tokenStore.getRefreshToken() }.getOrNull() ?: return
         authState = AuthState.Loading
         try {
+            ensureAuthConfigLoaded()
             val refreshed = getRestClient().refreshIdToken(storedRefresh)
             if (refreshed.idToken.isNotBlank()) {
                 if (refreshed.refreshToken.isNotBlank() && refreshed.refreshToken != storedRefresh) {
@@ -98,6 +122,7 @@ internal object AuthRepository {
         AnalyticsTracker.track("auth_sign_up_started", "auth", mapOf("provider" to "email"))
         authState = AuthState.Loading
         try {
+            ensureAuthConfigLoaded()
             val resp = getRestClient().signUpWithEmailPassword(email, password, displayName)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
@@ -117,6 +142,7 @@ internal object AuthRepository {
         AnalyticsTracker.track("auth_sign_in_started", "auth", mapOf("provider" to "email"))
         authState = AuthState.Loading
         try {
+            ensureAuthConfigLoaded()
             val resp = getRestClient().signInWithEmailPassword(email, password)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
@@ -133,6 +159,7 @@ internal object AuthRepository {
     }
 
     suspend fun sendPasswordReset(email: String): Result<Unit> = try {
+        ensureAuthConfigLoaded()
         getRestClient().sendPasswordResetEmail(email)
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -145,6 +172,7 @@ internal object AuthRepository {
         AnalyticsTracker.track("auth_sign_in_started", "auth", mapOf("provider" to "google"))
         authState = AuthState.Loading
         try {
+            ensureAuthConfigLoaded()
             val resp = getRestClient().signInWithGoogleIdToken(googleIdToken)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
@@ -164,6 +192,7 @@ internal object AuthRepository {
         AnalyticsTracker.track("auth_sign_in_started", "auth", mapOf("provider" to "apple"))
         authState = AuthState.Loading
         try {
+            ensureAuthConfigLoaded()
             val resp = getRestClient().signInWithAppleIdToken(appleIdToken, rawNonce)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
@@ -201,6 +230,7 @@ internal object AuthRepository {
         if (sessionDto.sessionToken.isNotBlank()) {
             CloudSessionManager.applyUserSessionToken(sessionDto.sessionToken)
         }
+        debugAuthBypassEnabled = false
         authState = AuthState.SignedIn(
             AuthUser(
                 uid = sessionDto.user.uid,
