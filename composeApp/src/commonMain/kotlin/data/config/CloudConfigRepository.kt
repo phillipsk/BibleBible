@@ -67,6 +67,12 @@ private val validHomePlansLayouts = setOf(
     "twin_cards",
 )
 
+private val validHomeBlendLayouts = setOf(
+    "blend_1",
+    "adaptive",
+    "stacked",
+)
+
 private fun parseUsfmSet(rawCsv: String, fallback: Set<String>): Set<String> {
     val parsed = rawCsv.split(",")
         .map { it.trim().uppercase() }
@@ -111,6 +117,24 @@ internal data class CloudFeatureFlagsDto(
     @SerialName("onDeviceAiEnabled") val onDeviceAiEnabled: Boolean = true,
     @SerialName("cloudSearchAiFallbackEnabled") val cloudSearchAiFallbackEnabled: Boolean = true,
     @SerialName("homePlansLayout") val homePlansLayout: String = "adaptive",
+    @SerialName("sermonCompanionEnabled") val sermonCompanionEnabled: Boolean = true,
+    @SerialName("homeSundayBannerEnabled") val homeSundayBannerEnabled: Boolean = true,
+    @SerialName("homeBlendLayout") val homeBlendLayout: String = "blend_1",
+    @SerialName("userAccountsEnabled") val userAccountsEnabled: Boolean = true,
+)
+
+@Serializable
+internal data class CloudAuthConfigDto(
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("firebaseApiKey") val firebaseApiKey: String = "",
+    @SerialName("firebaseAuthDomain") val firebaseAuthDomain: String = "",
+    @SerialName("providers") val providers: List<String> = emptyList(),
+    @SerialName("emailPasswordEnabled") val emailPasswordEnabled: Boolean = true,
+    @SerialName("googleWebClientId") val googleWebClientId: String = "",
+    @SerialName("googleIosClientId") val googleIosClientId: String = "",
+    @SerialName("googleDesktopClientId") val googleDesktopClientId: String = "",
+    @SerialName("appleServicesId") val appleServicesId: String = "",
+    @SerialName("emailLinkContinueUrl") val emailLinkContinueUrl: String = "",
 )
 
 @Serializable
@@ -124,9 +148,10 @@ internal data class CloudRuntimeConfigDto(
     @SerialName("tokenExpiresInSeconds") val tokenExpiresInSeconds: Long = 3600L,
     @SerialName("attestationRequired") val attestationRequired: Boolean = false,
     @SerialName("features") val features: CloudFeatureFlagsDto = CloudFeatureFlagsDto(),
+    @SerialName("auth") val auth: CloudAuthConfigDto? = null,
 ) {
     override fun toString(): String =
-        "CloudRuntimeConfigDto(schemaVersion=$schemaVersion, aiSummariesEnabled=$aiSummariesEnabled, geminiModel=$geminiModel, defaultVersion=$defaultVersion, versions=${supportedVersions.size}, attestationRequired=$attestationRequired, features=$features, sessionToken=[redacted])"
+        "CloudRuntimeConfigDto(schemaVersion=$schemaVersion, aiSummariesEnabled=$aiSummariesEnabled, geminiModel=$geminiModel, defaultVersion=$defaultVersion, versions=${supportedVersions.size}, attestationRequired=$attestationRequired, features=$features, authEnabled=${auth?.enabled == true}, sessionToken=[redacted])"
 }
 
 @Serializable
@@ -173,6 +198,12 @@ internal object CloudSessionManager {
         internal set
 
     var featureFlags: CloudFeatureFlagsDto by mutableStateOf(CloudFeatureFlagsDto())
+        internal set
+
+    var authConfig: CloudAuthConfigDto? by mutableStateOf(null)
+        internal set
+
+    var currentSessionTier: String by mutableStateOf("anon")
         internal set
 
     val biblicalShortsEnabled: Boolean
@@ -266,6 +297,34 @@ internal object CloudSessionManager {
             .takeIf { it in validHomePlansLayouts }
             ?: "adaptive"
 
+    val sermonCompanionEnabled: Boolean
+        get() = featureFlags.sermonCompanionEnabled
+
+    val homeSundayBannerEnabled: Boolean
+        get() = featureFlags.homeSundayBannerEnabled
+
+    val homeBlendLayout: String
+        get() = featureFlags.homeBlendLayout
+            .trim()
+            .lowercase()
+            .takeIf { it in validHomeBlendLayouts }
+            ?: "blend_1"
+
+    val userAccountsEnabled: Boolean
+        get() = featureFlags.userAccountsEnabled
+
+    internal fun applyUserSessionToken(token: String) {
+        if (token.isNotBlank()) {
+            sessionToken = token
+            currentSessionTier = "user"
+        }
+    }
+
+    internal fun clearUserSessionToAnonymous() {
+        sessionToken = ""
+        currentSessionTier = "anon"
+    }
+
     internal fun overrideGatewayUrlForTesting(url: String?) {
         gatewayUrlOverride = url
     }
@@ -280,6 +339,8 @@ internal object CloudSessionManager {
         aiSummariesEnabled = email.kevinphillips.biblebible.BuildKonfig.AI_SUMMARIES_ENABLED
         geminiModel = GEMINI_MODEL
         featureFlags = CloudFeatureFlagsDto()
+        authConfig = null
+        currentSessionTier = "anon"
     }
 
     internal fun parseSecureGatewayUrl(rawUrl: String): Url? {
@@ -401,6 +462,7 @@ internal object CloudSessionManager {
             val tokenDto = response.body<CloudTokenResponseDto>()
             if (tokenDto.sessionToken.isNotBlank()) {
                 sessionToken = tokenDto.sessionToken
+                currentSessionTier = tokenDto.tier.ifBlank { "anon" }
                 tokenDto.sessionToken
             } else {
                 null
@@ -419,6 +481,7 @@ internal object CloudSessionManager {
         }
         aiSummariesEnabled = email.kevinphillips.biblebible.BuildKonfig.AI_SUMMARIES_ENABLED && config.aiSummariesEnabled
         featureFlags = config.features
+        authConfig = config.auth
         if (config.geminiModel.isNotBlank()) {
             geminiModel = config.geminiModel
         }

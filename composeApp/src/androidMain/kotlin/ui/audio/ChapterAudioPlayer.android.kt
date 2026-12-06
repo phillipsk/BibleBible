@@ -1,6 +1,8 @@
 package ui.audio
 
 import android.content.Context
+import android.net.Uri
+import java.io.File
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -112,7 +114,8 @@ internal actual class PlatformChapterAudioPlayer(
             _state.value = ChapterAudioPlaybackState(status = ChapterAudioStatus.LOADING)
             runCatching {
                 val player = ensurePlayer()
-                player.setMediaItem(MediaItem.fromUri(url))
+                val uri = if (url.startsWith("/")) Uri.fromFile(File(url)) else Uri.parse(url)
+                player.setMediaItem(MediaItem.fromUri(uri))
                 player.prepare()
                 player.playWhenReady = true
                 player.play()

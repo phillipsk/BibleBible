@@ -318,3 +318,74 @@ WHERE book_id = ?;
 
 clearRandomBookDiscovery:
 DELETE FROM RandomBookDiscovery;
+
+CREATE TABLE IF NOT EXISTS SavedSermon (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    local_original_path TEXT NOT NULL,
+    local_recap_path TEXT,
+    local_voice_focus_path TEXT,
+    output_mode TEXT NOT NULL,
+    original_duration_sec INTEGER NOT NULL DEFAULT 0,
+    spoken_duration_sec INTEGER NOT NULL DEFAULT 0,
+    music_skipped_sec INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    key_takeaway TEXT NOT NULL DEFAULT '',
+    recap_script TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS SermonScriptureTimestamp (
+    id TEXT PRIMARY KEY NOT NULL,
+    sermon_id TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    book_usfm TEXT NOT NULL,
+    chapter INTEGER NOT NULL,
+    verse_start INTEGER NOT NULL,
+    verse_end INTEGER NOT NULL,
+    timestamp_seconds INTEGER NOT NULL DEFAULT 0,
+    context_snippet TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_sermon_timestamps_sermon
+ON SermonScriptureTimestamp(sermon_id, timestamp_seconds);
+
+upsertSavedSermon:
+INSERT OR REPLACE INTO SavedSermon (
+    id, title, created_at, local_original_path, local_recap_path, local_voice_focus_path,
+    output_mode, original_duration_sec, spoken_duration_sec, music_skipped_sec,
+    summary, key_takeaway, recap_script
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllSavedSermons:
+SELECT id, title, created_at, local_original_path, local_recap_path, local_voice_focus_path,
+       output_mode, original_duration_sec, spoken_duration_sec, music_skipped_sec,
+       summary, key_takeaway, recap_script
+FROM SavedSermon
+ORDER BY created_at DESC;
+
+selectSavedSermonById:
+SELECT id, title, created_at, local_original_path, local_recap_path, local_voice_focus_path,
+       output_mode, original_duration_sec, spoken_duration_sec, music_skipped_sec,
+       summary, key_takeaway, recap_script
+FROM SavedSermon
+WHERE id = ?;
+
+deleteSavedSermon:
+DELETE FROM SavedSermon WHERE id = ?;
+
+insertSermonScriptureTimestamp:
+INSERT OR REPLACE INTO SermonScriptureTimestamp (
+    id, sermon_id, reference, book_usfm, chapter, verse_start, verse_end,
+    timestamp_seconds, context_snippet
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectTimestampsBySermonId:
+SELECT id, sermon_id, reference, book_usfm, chapter, verse_start, verse_end,
+       timestamp_seconds, context_snippet
+FROM SermonScriptureTimestamp
+WHERE sermon_id = ?
+ORDER BY timestamp_seconds ASC;
+
+deleteTimestampsBySermonId:
+DELETE FROM SermonScriptureTimestamp WHERE sermon_id = ?;

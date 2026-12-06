@@ -1,0 +1,234 @@
+package data.auth
+
+import data.AppHttpClientConfig
+import data.config.CloudAuthConfigDto
+import data.config.CloudRuntimeConfigDto
+import data.config.CloudSessionManager
+import data.createHttpClient
+import email.kevinphillips.biblebible.security.ProtectedEndpoints
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AuthClientAndRepositoryTest {
+
+    private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+
+    @AfterTest
+    fun tearDown() = runTest {
+        SecureTokenStore().clearRefreshToken()
+        AuthRepository.resetForTesting()
+        CloudSessionManager.resetForTesting()
+    }
+
+    private fun configureTestGateway(userProviders: List<String> = listOf("email")): Pair<MockEngine, List<String>> {
+        val seenRequests = mutableListOf<String>()
+        CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                schemaVersion = 6,
+                auth = CloudAuthConfigDto(
+                    enabled = true,
+                    firebaseApiKey = "test-firebase-api-key",
+                    providers = listOf("google", "apple", "email"),
+                    emailPasswordEnabled = true,
+                    googleWebClientId = "google-web-client-id",
+                    appleServicesId = "email.kevinphillips.biblebible.signin",
+                ),
+            )
+        )
+
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            seenRequests += "${request.method.value} $path"
+            when {
+                path.endsWith(":signUp") -> {
+                    respond(
+                        Json.encodeToString(
+                            FirebaseSignInResponseDto(
+                                idToken = "fb-id-signup",
+                                refreshToken = "fb-refresh-signup",
+                                localId = "uid-email-1",
+                                email = "member@church.org",
+                                expiresIn = "3600",
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                }
+                path.endsWith(":update") -> {
+                    respond(
+                        Json.encodeToString(
+                            FirebaseSignInResponseDto(
+                                localId = "uid-email-1",
+                                displayName = "Grace Member",
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                }
+                path.endsWith(":signInWithPassword") -> {
+                    val bodyText = (request.body as? TextContent)?.text.orEmpty()
+                    if ("\"wrong\"" in bodyText) {
+                        respond(
+                            """{"error":{"code":400,"message":"INVALID_LOGIN_CREDENTIALS"}}""",
+                            HttpStatusCode.BadRequest,
+                            jsonHeaders,
+                        )
+                    } else {
+                        respond(
+                            Json.encodeToString(
+                                FirebaseSignInResponseDto(
+                                    idToken = "fb-id-signin",
+                                    refreshToken = "fb-refresh-signin",
+                                    localId = "uid-email-1",
+                                    email = "member@church.org",
+                                    displayName = "Grace Member",
+                                    expiresIn = "3600",
+                                )
+                            ),
+                            HttpStatusCode.OK,
+                            jsonHeaders,
+                        )
+                    }
+                }
+                path.endsWith(":sendOobCode") -> {
+                    respond("""{"email":"member@church.org"}""", HttpStatusCode.OK, jsonHeaders)
+                }
+                path.endsWith(":signInWithIdp") -> {
+                    val bodyText = (request.body as? TextContent)?.text.orEmpty()
+                    val isApple = "apple.com" in bodyText
+                    respond(
+                        Json.encodeToString(
+                            FirebaseSignInResponseDto(
+                                idToken = if (isApple) "fb-id-apple" else "fb-id-google",
+                                refreshToken = if (isApple) "fb-refresh-apple" else "fb-refresh-google",
+                                localId = if (isApple) "uid-apple-1" else "uid-google-1",
+                                email = if (isApple) "apple@church.org" else "google@church.org",
+                                displayName = if (isApple) "Apple Member" else "Google Member",
+                                expiresIn = "3600",
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                }
+                path == ProtectedEndpoints.authSessionPath() -> {
+                    val authHeader = request.headers[HttpHeaders.Authorization].orEmpty()
+                    assertTrue(authHeader.startsWith("Bearer fb-id-"))
+                    val uid = when {
+                        authHeader.endsWith("apple") -> "uid-apple-1"
+                        authHeader.endsWith("google") -> "uid-google-1"
+                        else -> "uid-email-1"
+                    }
+                    respond(
+                        Json.encodeToString(
+                            GatewayAuthSessionResponseDto(
+                                sessionToken = "gw-user-jwt-$uid",
+                                tokenExpiresInSeconds = 3600L,
+                                user = GatewayUserDto(
+                                    uid = uid,
+                                    email = "member@church.org",
+                                    displayName = "Grace Member",
+                                    providers = userProviders,
+                                ),
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                }
+                path == ProtectedEndpoints.meProfilePath() && request.method == HttpMethod.Delete -> {
+                    assertTrue(request.headers[HttpHeaders.Authorization].orEmpty().startsWith("Bearer gw-user-jwt-"))
+                    respond("", HttpStatusCode.NoContent, jsonHeaders)
+                }
+                else -> error("Unexpected request: ${request.method.value} ${request.url}")
+            }
+        }
+        return engine to seenRequests
+    }
+
+    @Test
+    fun emailSignUpSignInResetAndDeleteAccountUpdateSessionAndTier() = runTest {
+        val (engine, seenRequests) = configureTestGateway(listOf("password"))
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        val restClient = FirebaseAuthRestClient(http) { CloudSessionManager.authConfig?.firebaseApiKey.orEmpty() }
+        val tokenStore = SecureTokenStore()
+        AuthRepository.configureForTesting(restClient, tokenStore, http)
+
+        AuthRepository.signUpWithEmail("member@church.org", "StrongPass123!", "Grace Member")
+        val signedUp = assertIs<AuthState.SignedIn>(AuthRepository.authState)
+        assertEquals("uid-email-1", signedUp.user.uid)
+        assertEquals("user", CloudSessionManager.currentSessionTier)
+        assertEquals("gw-user-jwt-uid-email-1", CloudSessionManager.sessionToken)
+        assertEquals("fb-refresh-signup", tokenStore.getRefreshToken())
+
+        val resetResult = AuthRepository.sendPasswordReset("member@church.org")
+        assertTrue(resetResult.isSuccess)
+        assertTrue(seenRequests.any { it.endsWith(":sendOobCode") })
+
+        AuthRepository.signInWithEmail("member@church.org", "wrong")
+        val failedState = assertIs<AuthState.Error>(AuthRepository.authState)
+        assertEquals("Incorrect email or password.", failedState.message)
+
+        AuthRepository.signInWithEmail("member@church.org", "StrongPass123!")
+        assertIs<AuthState.SignedIn>(AuthRepository.authState)
+        assertEquals("fb-refresh-signin", tokenStore.getRefreshToken())
+
+        val deleted = AuthRepository.deleteAccount()
+        assertTrue(deleted.isSuccess)
+        assertIs<AuthState.SignedOut>(AuthRepository.authState)
+        assertEquals("anon", CloudSessionManager.currentSessionTier)
+        assertEquals("", CloudSessionManager.sessionToken)
+        assertNull(tokenStore.getRefreshToken())
+        assertTrue(seenRequests.any { it == "DELETE ${ProtectedEndpoints.meProfilePath()}" })
+    }
+
+    @Test
+    fun googleAndAppleSignInExchangeGatewaySessionAndPersistRefreshToken() = runTest {
+        val (engine, seenRequests) = configureTestGateway(listOf("google.com", "apple.com"))
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        val restClient = FirebaseAuthRestClient(http) { CloudSessionManager.authConfig?.firebaseApiKey.orEmpty() }
+        val tokenStore = SecureTokenStore()
+        AuthRepository.configureForTesting(restClient, tokenStore, http)
+
+        AuthRepository.signInWithGoogle("mock-google-id-token")
+        val googleSignedIn = assertIs<AuthState.SignedIn>(AuthRepository.authState)
+        assertEquals("uid-google-1", googleSignedIn.user.uid)
+        assertEquals("user", CloudSessionManager.currentSessionTier)
+        assertEquals("fb-refresh-google", tokenStore.getRefreshToken())
+
+        AuthRepository.signInWithApple("mock-apple-id-token", rawNonce = "raw-nonce-xyz")
+        val appleSignedIn = assertIs<AuthState.SignedIn>(AuthRepository.authState)
+        assertEquals("uid-apple-1", appleSignedIn.user.uid)
+        assertEquals("user", CloudSessionManager.currentSessionTier)
+        assertEquals("fb-refresh-apple", tokenStore.getRefreshToken())
+        assertEquals(2, seenRequests.count { it == "POST ${ProtectedEndpoints.authSessionPath()}" })
+    }
+
+    @Test
+    fun firebaseErrorMappingTranslatesCommonErrorCodesCleanly() {
+        assertTrue(FirebaseAuthRestClient.friendlyFirebaseMessage("EMAIL_EXISTS").contains("already exists"))
+        assertEquals("Incorrect email or password.", FirebaseAuthRestClient.friendlyFirebaseMessage("INVALID_LOGIN_CREDENTIALS"))
+        assertEquals("Password should be at least 6 characters.", FirebaseAuthRestClient.friendlyFirebaseMessage("WEAK_PASSWORD"))
+        assertTrue(FirebaseAuthRestClient.friendlyFirebaseMessage("TOO_MANY_ATTEMPTS_TRY_LATER").contains("Too many attempts"))
+        assertFalse(FirebaseAuthRestClient.friendlyFirebaseMessage("UNKNOWN_CODE").contains("\u2014"))
+    }
+}

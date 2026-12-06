@@ -10,6 +10,7 @@ import data.analytics.AnalyticsTracker
 import data.appPrefs.ObserveReadingSessionLifecycle
 import data.appPrefs.ReadingSession
 import data.appPrefs.getUserPreferences
+import data.auth.AuthRepository
 import data.bible.BibleState
 import data.bible.checkDatabaseRetention
 import data.bible.checkDatabaseSize
@@ -67,6 +68,7 @@ fun App(modifier: Modifier = Modifier) {
                     async { ReadingPlanRepository.loadLocalState() }
                     async {
                         CloudSessionManager.initializeStartupConfig()
+                        AuthRepository.restoreSession()
                         ReadingPlanRepository.refreshRemoteCatalog()
                         if (CloudSessionManager.verseOfTheDayEnabled) {
                             runCatching {

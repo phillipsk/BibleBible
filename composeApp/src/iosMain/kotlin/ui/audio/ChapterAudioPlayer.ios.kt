@@ -52,7 +52,12 @@ internal actual class PlatformChapterAudioPlayer {
     actual fun play(url: String) {
         scope.launch {
             clearPlayer()
-            val nsUrl = NSURL.URLWithString(url)
+            val trimmed = url.trim()
+            val nsUrl = if (trimmed.startsWith("/")) {
+                NSURL.fileURLWithPath(trimmed)
+            } else {
+                NSURL.URLWithString(trimmed)
+            }
             if (nsUrl == null) {
                 _state.value = ChapterAudioPlaybackState(
                     status = ChapterAudioStatus.ERROR,
