@@ -111,6 +111,7 @@ internal data class CloudFeatureFlagsDto(
     @SerialName("onDeviceAiEnabled") val onDeviceAiEnabled: Boolean = true,
     @SerialName("cloudSearchAiFallbackEnabled") val cloudSearchAiFallbackEnabled: Boolean = true,
     @SerialName("homePlansLayout") val homePlansLayout: String = "adaptive",
+    @SerialName("parallelComparisonEnabled") val parallelComparisonEnabled: Boolean = true,
 )
 
 @Serializable
@@ -265,6 +266,9 @@ internal object CloudSessionManager {
             .lowercase()
             .takeIf { it in validHomePlansLayouts }
             ?: "adaptive"
+
+    val parallelComparisonEnabled: Boolean
+        get() = featureFlags.parallelComparisonEnabled
 
     internal fun overrideGatewayUrlForTesting(url: String?) {
         gatewayUrlOverride = url

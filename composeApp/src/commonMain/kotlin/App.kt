@@ -84,6 +84,7 @@ fun App(modifier: Modifier = Modifier) {
             booksJob.await()
 
             getUserPreferences()
+            BibleState.restorePersistedParallelPreferences()
             val handledDeepLink = BibleState.consumePendingDeepLink()
             if (!handledDeepLink) {
                 ReadingSession.restore()

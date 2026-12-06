@@ -82,6 +82,8 @@ internal fun ChapterAudioMiniBar(
     bookId: String,
     chapter: Int,
     version: BibleVersion,
+    alternateAudioVersions: List<BibleVersion> = emptyList(),
+    onSelectAudioVersion: (BibleVersion) -> Unit = {},
     fetchAudio: suspend (String, Int, String) -> Result<ChapterAudioResponse> = { b, c, v ->
         fetchChapterAudio(b, c, v)
     },
@@ -222,7 +224,7 @@ internal fun ChapterAudioMiniBar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -234,6 +236,44 @@ internal fun ChapterAudioMiniBar(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (alternateAudioVersions.size > 1) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.testTag("chapter_audio_version_switcher"),
+                        ) {
+                            alternateAudioVersions.forEach { option ->
+                                val abbr = option.shortChipLabel
+                                val selected = abbr.equals(versionAbbr, ignoreCase = true)
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) Color(0x2EFBD38D) else Color(0x14FFFFFF),
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (selected) gold else Color(0x28FFFFFF),
+                                    ),
+                                    elevation = 0.dp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            if (!selected) {
+                                                onSelectAudioVersion(option)
+                                            }
+                                        }
+                                        .testTag("chapter_audio_version_chip_$abbr"),
+                                ) {
+                                    Text(
+                                        text = abbr,
+                                        color = if (selected) gold else Color.White.copy(alpha = 0.78f),
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (durationMs > 0L) {
                         Text(
                             text = "${formatDurationMs(displayPosMs)} / ${formatDurationMs(durationMs)}",

@@ -110,6 +110,11 @@ private val chapterMemoryCache = LinkedHashMap<String, CachedChapterEntry>()
 private val chapterRequestMutex = Mutex()
 private var latestChapterRequestId = 0L
 
+private val secondaryChapterRequestMutex = Mutex()
+private var latestSecondaryChapterRequestId = 0L
+
+private val sqliteWriteMutex = Mutex()
+
 private fun chapterMemoryKey(bookId: Int, chapter: Int, version: String): String =
     "$bookId:$chapter:${version.lowercase()}"
 
@@ -119,6 +124,9 @@ internal suspend fun clearChapterMemoryCacheForTesting() {
     }
     chapterRequestMutex.withLock {
         latestChapterRequestId = 0L
+    }
+    secondaryChapterRequestMutex.withLock {
+        latestSecondaryChapterRequestId = 0L
     }
 }
 
@@ -190,6 +198,16 @@ private suspend fun isLatestChapterRequest(requestId: Long): Boolean = chapterRe
     requestId == latestChapterRequestId
 }
 
+private suspend fun nextSecondaryChapterRequestId(): Long = secondaryChapterRequestMutex.withLock {
+    latestSecondaryChapterRequestId += 1L
+    latestSecondaryChapterRequestId
+}
+
+private suspend fun isLatestSecondaryChapterRequest(requestId: Long): Boolean =
+    secondaryChapterRequestMutex.withLock {
+        requestId == latestSecondaryChapterRequestId
+    }
+
 internal suspend fun loadBibleBooks() {
     if (BibleState.bibleBooks.data?.isNotEmpty() == true) {
         Napier.v("loadBibleBooks() :: already loaded", tag = "AL792")
@@ -238,119 +256,19 @@ internal suspend fun fetchBibleChapter(
         GeminiModel.cancelPendingSummary(preserveShowSummary = isSameBook)
         Napier.v("fetchBibleChapter: bookId: $bookId :: chapter $chapter", tag = "IQ093")
 
-        val memoryKey = chapterMemoryKey(bookId, chapter, version)
-        val memoryEntry = getChapterFromMemory(memoryKey)
-        if (memoryEntry != null && memoryEntry.verses.isNotEmpty()) {
-            val resolvedCount = memoryEntry.chapterCount ?: queryBookChapterSize(bookId, version)
-            if (!isLatestChapterRequest(requestId)) return
-            withContext(Dispatchers.Main) {
-                BibleState.updateBibleChapter(memoryEntry.verses, resolvedCount, version)
-            }
-            AnalyticsTracker.trackChapterLoaded(bookId, chapter, version, source = "memory")
-            if (updateReadingHistory && isLatestChapterRequest(requestId)) {
-                insertReadingHistory(bookId, chapter)
-                fetchReadingHistory()
-            }
-            return
-        }
-
-        val chapterVerses: List<BibleChapter>
-        var chapterCount: ChapterCount?
-        val policy = cachePolicyForVersion(version)
-
-        val cachedEntry = loadVerseData(bookId, chapter, version)
-        val cachedData = cachedEntry?.first
-        val hasFormatMeta = cachedEntry?.second == true
-
-        if (cachedData.isNullOrEmpty()) {
-            withContext(Dispatchers.IO) {
-                val existingCount = queryBookChapterSize(bookId, version)
-                val needChapterCount = existingCount?.chapterCount == 0L || existingCount?.chapterCount == null
-                val (fetchedVerses, fetchedCount) = coroutineScope {
-                    val versesDeferred = async {
-                        val response = executeWithSessionRefresh(client) {
-                            client.getBibleChapter(
-                                bookId = bookId,
-                                chapterId = chapter.toString(),
-                                versionId = version.lowercase(),
-                            )
-                        }
-                        if (!response.status.isSuccess()) {
-                            throw IOException("Error fetching chapter")
-                        }
-                        response.body<List<BibleChapter>>()
-                    }
-                    val countDeferred = if (needChapterCount) {
-                        async {
-                            try {
-                                fetchChapterCount(bookId, client).await()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                null
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                    val verses = versesDeferred.await()
-                    if (verses.isEmpty()) {
-                        countDeferred?.cancel()
-                        throw IOException("Error fetching chapter")
-                    }
-                    val count = countDeferred?.await() ?: existingCount
-                    verses to count
-                }
-                chapterVerses = fetchedVerses
-                chapterCount = fetchedCount
-                if (needChapterCount && chapterCount != null) {
-                    insertChapterCount(chapterCount, bookId, version)
-                }
-
-                insertBibleVerses(chapterVerses, version, chapterCount, policy)
-                saveChapterFormatMeta(bookId, chapter, version, chapterVerses)
-                val expiresAtMs = policy.ttlDays?.takeIf { it > 0 }?.let { currentTimeMillis() + it.toLong() * MILLIS_PER_DAY }
-                putChapterInMemory(memoryKey, CachedChapterEntry(chapterVerses, chapterCount, hasFormatMeta = true, expiresAtMs = expiresAtMs))
-                AnalyticsTracker.trackChapterLoaded(bookId, chapter, version, source = "remote")
-                if (!isLatestChapterRequest(requestId)) return@withContext
+        fetchAndDeliverChapter(
+            bookId = bookId,
+            chapter = chapter,
+            version = version,
+            client = client,
+            requestId = requestId,
+            isStillLatest = ::isLatestChapterRequest,
+            deliver = { verses, chapterCount, resolvedVersion ->
                 withContext(Dispatchers.Main) {
-                    BibleState.updateBibleChapter(chapterVerses, chapterCount, version)
+                    BibleState.updateBibleChapter(verses, chapterCount, resolvedVersion)
                 }
-            }
-        } else {
-            chapterCount = queryBookChapterSize(bookId, version)
-            putChapterInMemory(memoryKey, CachedChapterEntry(cachedData, chapterCount, hasFormatMeta = hasFormatMeta))
-            if (!isLatestChapterRequest(requestId)) return
-            withContext(Dispatchers.Main) {
-                BibleState.updateBibleChapter(cachedData, chapterCount, version)
-            }
-            updateTimestampBibleVerses(cachedData.firstOrNull(), version)
-            AnalyticsTracker.trackChapterLoaded(bookId, chapter, version, source = "cache")
-            if (!hasFormatMeta) {
-                // Legacy cached chapter lacks paragraph/red-letter/footnote metadata; quietly refresh when online
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val response = executeWithSessionRefresh(client) {
-                            client.getBibleChapter(
-                                bookId = bookId,
-                                chapterId = chapter.toString(),
-                                versionId = version.lowercase(),
-                            )
-                        }
-                        if (!response.status.isSuccess()) return@runCatching
-                        val refreshed = response.body<List<BibleChapter>>()
-                        if (refreshed.isNotEmpty()) {
-                            saveChapterFormatMeta(bookId, chapter, version, refreshed)
-                            putChapterInMemory(memoryKey, CachedChapterEntry(refreshed, chapterCount, hasFormatMeta = true))
-                            if (!isLatestChapterRequest(requestId)) return@runCatching
-                            withContext(Dispatchers.Main) {
-                                BibleState.updateBibleChapter(refreshed, chapterCount, version)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            },
+        )
         if (updateReadingHistory && isLatestChapterRequest(requestId)) {
             insertReadingHistory(bookId, chapter)
             fetchReadingHistory()
@@ -366,6 +284,200 @@ internal suspend fun fetchBibleChapter(
         if (!isLatestChapterRequest(requestId)) return
         AnalyticsTracker.trackError("chapter_fetch", e.message ?: "Exception")
         Napier.e("Error: ${e.message}", tag = "IQ093")
+    }
+}
+
+internal suspend fun fetchSecondaryBibleChapter(
+    book: BookData,
+    chapter: Int = 1,
+    version: String = BibleState.resolvedSecondaryVersion(),
+    client: HttpClient = httpClientCloudGateway,
+) {
+    val requestId = nextSecondaryChapterRequestId()
+    try {
+        val bookId = BibleState.getBookOrdinal(book.remoteKey)
+        withContext(Dispatchers.Main) {
+            BibleState.setParallelSecondaryLoading(loading = true, error = null)
+        }
+        Napier.v("fetchSecondaryBibleChapter: bookId: $bookId :: chapter $chapter :: $version", tag = "IQ093")
+        fetchAndDeliverChapter(
+            bookId = bookId,
+            chapter = chapter,
+            version = version,
+            client = client,
+            requestId = requestId,
+            isStillLatest = ::isLatestSecondaryChapterRequest,
+            deliver = { verses, chapterCount, resolvedVersion ->
+                withContext(Dispatchers.Main) {
+                    BibleState.updateParallelSecondaryChapter(verses, chapterCount, resolvedVersion)
+                }
+            },
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (!isLatestSecondaryChapterRequest(requestId)) return
+        AnalyticsTracker.trackError("parallel_chapter_fetch", e.message ?: "Exception")
+        Napier.e("Secondary fetch error ($version): ${e.message}", tag = "IQ093")
+        withContext(Dispatchers.Main) {
+            BibleState.setParallelSecondaryLoading(
+                loading = false,
+                error = e.message ?: "Unable to load $version",
+            )
+        }
+    }
+}
+
+internal suspend fun fetchParallelChapter(
+    book: BookData,
+    chapter: Int = 1,
+    primaryVersion: String = BibleState.selectedVersion,
+    secondaryVersion: String = BibleState.resolvedSecondaryVersion(),
+    updateReadingHistory: Boolean = true,
+    client: HttpClient = httpClientCloudGateway,
+) {
+    val resolvedSecondary = if (secondaryVersion.equals(primaryVersion, ignoreCase = true)) {
+        defaultSecondaryVersionFor(primaryVersion)
+    } else {
+        secondaryVersion
+    }
+    coroutineScope {
+        val primaryDeferred = async {
+            fetchBibleChapter(
+                book = book,
+                chapter = chapter,
+                version = primaryVersion,
+                updateReadingHistory = updateReadingHistory,
+                client = client,
+            )
+        }
+        val secondaryDeferred = async {
+            fetchSecondaryBibleChapter(
+                book = book,
+                chapter = chapter,
+                version = resolvedSecondary,
+                client = client,
+            )
+        }
+        primaryDeferred.await()
+        secondaryDeferred.await()
+    }
+}
+
+private suspend fun fetchAndDeliverChapter(
+    bookId: Int,
+    chapter: Int,
+    version: String,
+    client: HttpClient,
+    requestId: Long,
+    isStillLatest: suspend (Long) -> Boolean,
+    deliver: suspend (verses: List<BibleChapter>, chapterCount: ChapterCount?, version: String) -> Unit,
+) {
+    val memoryKey = chapterMemoryKey(bookId, chapter, version)
+    val memoryEntry = getChapterFromMemory(memoryKey)
+    if (memoryEntry != null && memoryEntry.verses.isNotEmpty()) {
+        val resolvedCount = memoryEntry.chapterCount ?: queryBookChapterSize(bookId, version)
+        if (!isStillLatest(requestId)) return
+        deliver(memoryEntry.verses, resolvedCount, version)
+        AnalyticsTracker.trackChapterLoaded(bookId, chapter, version, source = "memory")
+        return
+    }
+
+    val chapterVerses: List<BibleChapter>
+    var chapterCount: ChapterCount?
+    val policy = cachePolicyForVersion(version)
+
+    val cachedEntry = loadVerseData(bookId, chapter, version)
+    val cachedData = cachedEntry?.first
+    val hasFormatMeta = cachedEntry?.second == true
+
+    if (cachedData.isNullOrEmpty()) {
+        withContext(Dispatchers.IO) {
+            val existingCount = queryBookChapterSize(bookId, version)
+            val needChapterCount = existingCount?.chapterCount == 0L || existingCount?.chapterCount == null
+            val (fetchedVerses, fetchedCount) = coroutineScope {
+                val versesDeferred = async {
+                    val response = executeWithSessionRefresh(client) {
+                        client.getBibleChapter(
+                            bookId = bookId,
+                            chapterId = chapter.toString(),
+                            versionId = version.lowercase(),
+                        )
+                    }
+                    if (!response.status.isSuccess()) {
+                        throw IOException("Error fetching chapter")
+                    }
+                    response.body<List<BibleChapter>>()
+                }
+                val countDeferred = if (needChapterCount) {
+                    async {
+                        try {
+                            fetchChapterCount(bookId, client).await()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                } else {
+                    null
+                }
+                val verses = versesDeferred.await()
+                if (verses.isEmpty()) {
+                    countDeferred?.cancel()
+                    throw IOException("Error fetching chapter")
+                }
+                val count = countDeferred?.await() ?: existingCount
+                verses to count
+            }
+            chapterVerses = fetchedVerses
+            chapterCount = fetchedCount
+            if (needChapterCount && chapterCount != null) {
+                insertChapterCount(chapterCount, bookId, version)
+            }
+
+            insertBibleVerses(chapterVerses, version, chapterCount, policy)
+            saveChapterFormatMeta(bookId, chapter, version, chapterVerses)
+            val expiresAtMs = policy.ttlDays?.takeIf { it > 0 }?.let {
+                currentTimeMillis() + it.toLong() * MILLIS_PER_DAY
+            }
+            putChapterInMemory(
+                memoryKey,
+                CachedChapterEntry(chapterVerses, chapterCount, hasFormatMeta = true, expiresAtMs = expiresAtMs),
+            )
+            AnalyticsTracker.trackChapterLoaded(bookId, chapter, version, source = "remote")
+            if (!isStillLatest(requestId)) return@withContext
+            deliver(chapterVerses, chapterCount, version)
+        }
+    } else {
+        chapterCount = queryBookChapterSize(bookId, version)
+        putChapterInMemory(memoryKey, CachedChapterEntry(cachedData, chapterCount, hasFormatMeta = hasFormatMeta))
+        if (!isStillLatest(requestId)) return
+        deliver(cachedData, chapterCount, version)
+        updateTimestampBibleVerses(cachedData.firstOrNull(), version)
+        AnalyticsTracker.trackChapterLoaded(bookId, chapter, version, source = "cache")
+        if (!hasFormatMeta) {
+            // Legacy cached chapter lacks paragraph/red-letter/footnote metadata; quietly refresh when online
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val response = executeWithSessionRefresh(client) {
+                        client.getBibleChapter(
+                            bookId = bookId,
+                            chapterId = chapter.toString(),
+                            versionId = version.lowercase(),
+                        )
+                    }
+                    if (!response.status.isSuccess()) return@runCatching
+                    val refreshed = response.body<List<BibleChapter>>()
+                    if (refreshed.isNotEmpty()) {
+                        saveChapterFormatMeta(bookId, chapter, version, refreshed)
+                        putChapterInMemory(memoryKey, CachedChapterEntry(refreshed, chapterCount, hasFormatMeta = true))
+                        if (!isStillLatest(requestId)) return@runCatching
+                        deliver(refreshed, chapterCount, version)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -523,16 +635,18 @@ internal suspend fun insertChapterCount(chapterCount: ChapterCount?, bookId: Int
     try {
         withContext(Dispatchers.IO) {
             chapterCount?.let {
-                DriverFactory.createDriver()?.let { BibleBibleDatabase(driver = it) }
-                    ?.let { database ->
-                        database.bibleBibleDatabaseQueries.insertChapterCount(
-                            uuid = "$bookId-${version.lowercase()}",
-                            b = bookId.toString(),
-                            version = version.lowercase(),
-                            chapterCount = chapterCount.chapterCount,
-                            created_at = getTimeZone(),
-                        )
-                    }
+                sqliteWriteMutex.withLock {
+                    DriverFactory.createDriver()?.let { BibleBibleDatabase(driver = it) }
+                        ?.let { database ->
+                            database.bibleBibleDatabaseQueries.insertChapterCount(
+                                uuid = "$bookId-${version.lowercase()}",
+                                b = bookId.toString(),
+                                version = version.lowercase(),
+                                chapterCount = chapterCount.chapterCount,
+                                created_at = getTimeZone(),
+                            )
+                        }
+                }
             }
         }
     } catch (e: Exception) {
@@ -557,39 +671,41 @@ private suspend fun insertBibleVerses(
     if (!policy.allowSqlite) return
     try {
         withContext(Dispatchers.IO) {
-            DriverFactory.createDriver()?.let { BibleBibleDatabase(driver = it) }
-                ?.let { database ->
-                    val normalizedVersion = version.lowercase()
-                    val nowIso = getTimeZone()
-                    val expiresAt = policy.ttlDays?.takeIf { it > 0 }?.let {
-                        currentTimeMillis() + it.toLong() * MILLIS_PER_DAY
-                    }
-                    database.transaction {
-                        chapterContent.forEach { verse ->
-                            database.bibleBibleDatabaseQueries.insertVerse(
-                                uuid = "${verse.id}-$normalizedVersion",
-                                id = verse.id ?: "",
-                                b = verse.b ?: "",
-                                c = verse.c ?: "",
-                                v = verse.v ?: "",
-                                t = verse.t ?: "",
-                                version = normalizedVersion,
-                                chapterCount = chapterCount?.chapterCount ?: 0,
-                                created_at = nowIso,
-                                updated_at = nowIso,
-                                expires_at = expiresAt,
-                            )
+            sqliteWriteMutex.withLock {
+                DriverFactory.createDriver()?.let { BibleBibleDatabase(driver = it) }
+                    ?.let { database ->
+                        val normalizedVersion = version.lowercase()
+                        val nowIso = getTimeZone()
+                        val expiresAt = policy.ttlDays?.takeIf { it > 0 }?.let {
+                            currentTimeMillis() + it.toLong() * MILLIS_PER_DAY
                         }
-                        if (policy.tier == VersionCacheTier.LICENSED_API_BIBLE) {
-                            database.bibleBibleDatabaseQueries.removeExcessVersesForVersion(
-                                normalizedVersion,
-                                normalizedVersion,
-                                policy.maxSqliteVerses,
-                            )
-                            database.bibleBibleDatabaseQueries.deleteOrphanChapterFormatMeta()
+                        database.transaction {
+                            chapterContent.forEach { verse ->
+                                database.bibleBibleDatabaseQueries.insertVerse(
+                                    uuid = "${verse.id}-$normalizedVersion",
+                                    id = verse.id ?: "",
+                                    b = verse.b ?: "",
+                                    c = verse.c ?: "",
+                                    v = verse.v ?: "",
+                                    t = verse.t ?: "",
+                                    version = normalizedVersion,
+                                    chapterCount = chapterCount?.chapterCount ?: 0,
+                                    created_at = nowIso,
+                                    updated_at = nowIso,
+                                    expires_at = expiresAt,
+                                )
+                            }
+                            if (policy.tier == VersionCacheTier.LICENSED_API_BIBLE) {
+                                database.bibleBibleDatabaseQueries.removeExcessVersesForVersion(
+                                    normalizedVersion,
+                                    normalizedVersion,
+                                    policy.maxSqliteVerses,
+                                )
+                                database.bibleBibleDatabaseQueries.deleteOrphanChapterFormatMeta()
+                            }
                         }
                     }
-                }
+            }
         }
     } catch (e: Exception) {
         Napier.e("Error: ${e.message}", tag = "IQ093")
@@ -604,17 +720,19 @@ private suspend fun updateTimestampBibleVerses(
 ) {
     try {
         withContext(Dispatchers.IO) {
-            DriverFactory.createDriver()?.let { BibleBibleDatabase(driver = it) }
-                ?.let { database ->
-                    database.transaction {
-                        database.bibleBibleDatabaseQueries.updateVerseTimestamp(
-                            updated_at = getTimeZone(),
-                            b = bibleChapter?.b ?: "",
-                            c = bibleChapter?.c ?: "",
-                            version = version?.lowercase() ?: "",
-                        )
+            sqliteWriteMutex.withLock {
+                DriverFactory.createDriver()?.let { BibleBibleDatabase(driver = it) }
+                    ?.let { database ->
+                        database.transaction {
+                            database.bibleBibleDatabaseQueries.updateVerseTimestamp(
+                                updated_at = getTimeZone(),
+                                b = bibleChapter?.b ?: "",
+                                c = bibleChapter?.c ?: "",
+                                version = version?.lowercase() ?: "",
+                            )
+                        }
                     }
-                }
+            }
         }
     } catch (e: Exception) {
         Napier.e("Error: ${e.message}", tag = "IQ093")
@@ -635,16 +753,18 @@ private suspend fun saveChapterFormatMeta(
     if (!cachePolicyForVersion(version).allowSqlite) return
     runCatching {
         withContext(Dispatchers.IO) {
-            val driver = DriverFactory.createDriver() ?: return@withContext
-            val database = BibleBibleDatabase(driver = driver)
-            val entries = verses.mapNotNull { verse ->
-                val verseNum = verse.v ?: return@mapNotNull null
-                if (!verse.p && verse.r.isEmpty() && verse.f.isEmpty()) return@mapNotNull null
-                VerseFormatMeta(v = verseNum, p = verse.p, r = verse.r, f = verse.f)
+            sqliteWriteMutex.withLock {
+                val driver = DriverFactory.createDriver() ?: return@withLock
+                val database = BibleBibleDatabase(driver = driver)
+                val entries = verses.mapNotNull { verse ->
+                    val verseNum = verse.v ?: return@mapNotNull null
+                    if (!verse.p && verse.r.isEmpty() && verse.f.isEmpty()) return@mapNotNull null
+                    VerseFormatMeta(v = verseNum, p = verse.p, r = verse.r, f = verse.f)
+                }
+                val jsonPayload = chapterFormatJson.encodeToString(entries)
+                val key = chapterFormatKey(bookId, chapter, version)
+                database.bibleBibleDatabaseQueries.upsertChapterFormatMeta(key, jsonPayload)
             }
-            val jsonPayload = chapterFormatJson.encodeToString(entries)
-            val key = chapterFormatKey(bookId, chapter, version)
-            database.bibleBibleDatabaseQueries.upsertChapterFormatMeta(key, jsonPayload)
         }
     }
 }
@@ -658,59 +778,61 @@ private suspend fun loadVerseData(
     if (!policy.allowSqlite) return null
     return try {
         withContext(Dispatchers.IO) {
-            DriverFactory.createDriver()?.let { driver ->
-                val database = BibleBibleDatabase(driver = driver)
-                val queries = database.bibleBibleDatabaseQueries
-                val normalizedVersion = version.lowercase()
-                val bibleQueries = queries
-                    .selectVersesByBookId(
-                        bookId.toString(),
-                        chapter.toString(),
-                        normalizedVersion,
-                    )
-                    .executeAsList()
+            sqliteWriteMutex.withLock {
+                DriverFactory.createDriver()?.let { driver ->
+                    val database = BibleBibleDatabase(driver = driver)
+                    val queries = database.bibleBibleDatabaseQueries
+                    val normalizedVersion = version.lowercase()
+                    val bibleQueries = queries
+                        .selectVersesByBookId(
+                            bookId.toString(),
+                            chapter.toString(),
+                            normalizedVersion,
+                        )
+                        .executeAsList()
 
-                if (bibleQueries.isEmpty()) {
-                    return@let null
+                    if (bibleQueries.isEmpty()) {
+                        return@let null
+                    }
+
+                    val nowMs = currentTimeMillis()
+                    if (bibleQueries.any { row -> row.expires_at != null && row.expires_at < nowMs }) {
+                        queries.deleteChapterVerses(bookId.toString(), chapter.toString(), normalizedVersion)
+                        queries.deleteOrphanChapterFormatMeta()
+                        return@let null
+                    }
+
+                    val metaJson = runCatching {
+                        val key = chapterFormatKey(bookId, chapter, version)
+                        queries
+                            .selectChapterFormatMeta(key)
+                            .executeAsOneOrNull()
+                    }.getOrNull()
+
+                    val metaByVerse = if (metaJson != null) {
+                        runCatching {
+                            chapterFormatJson.decodeFromString<List<VerseFormatMeta>>(metaJson)
+                                .associateBy { it.v }
+                        }.getOrDefault(emptyMap())
+                    } else {
+                        emptyMap()
+                    }
+
+                    val chapters = bibleQueries.map { row ->
+                        val meta = metaByVerse[row.v]
+                        BibleChapter(
+                            id = row.id,
+                            b = row.b,
+                            c = row.c,
+                            v = row.v,
+                            t = row.t,
+                            p = meta?.p ?: false,
+                            r = meta?.r ?: emptyList(),
+                            f = meta?.f ?: emptyList(),
+                        )
+                    }
+                    chapters to (metaJson != null)
                 }
-
-                val nowMs = currentTimeMillis()
-                if (bibleQueries.any { row -> row.expires_at != null && row.expires_at < nowMs }) {
-                    queries.deleteChapterVerses(bookId.toString(), chapter.toString(), normalizedVersion)
-                    queries.deleteOrphanChapterFormatMeta()
-                    return@let null
-                }
-
-                val metaJson = runCatching {
-                    val key = chapterFormatKey(bookId, chapter, version)
-                    queries
-                        .selectChapterFormatMeta(key)
-                        .executeAsOneOrNull()
-                }.getOrNull()
-
-                val metaByVerse = if (metaJson != null) {
-                    runCatching {
-                        chapterFormatJson.decodeFromString<List<VerseFormatMeta>>(metaJson)
-                            .associateBy { it.v }
-                    }.getOrDefault(emptyMap())
-                } else {
-                    emptyMap()
-                }
-
-                val chapters = bibleQueries.map { row ->
-                    val meta = metaByVerse[row.v]
-                    BibleChapter(
-                        id = row.id,
-                        b = row.b,
-                        c = row.c,
-                        v = row.v,
-                        t = row.t,
-                        p = meta?.p ?: false,
-                        r = meta?.r ?: emptyList(),
-                        f = meta?.f ?: emptyList(),
-                    )
-                }
-                chapters to (metaJson != null)
             }
         }
     } catch (e: Exception) {
