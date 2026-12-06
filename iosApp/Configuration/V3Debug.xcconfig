@@ -1,0 +1,7 @@
+TEAM_ID=7JJ7U4528N
+BUNDLE_ID=email.kevinphillips.biblebible.v3
+PRODUCT_BUNDLE_IDENTIFIER=email.kevinphillips.biblebible.v3
+PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]=email.kevinphillips.biblebible.v3
+APP_NAME=BibleBible V3
+INFOPLIST_KEY_CFBundleDisplayName=BibleBible V3
+ASSETCATALOG_COMPILER_APPICON_NAME=AppIconV3

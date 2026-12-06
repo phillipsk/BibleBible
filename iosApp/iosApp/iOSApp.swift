@@ -11,10 +11,11 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
     private var topicObserver: NSObjectProtocol?
 
     private var isDebugBuild: Bool {
+        let bundleId = Bundle.main.bundleIdentifier ?? ""
         #if DEBUG
         return true
         #else
-        return Bundle.main.bundleIdentifier?.hasSuffix(".debug") == true
+        return bundleId.hasSuffix(".debug") || bundleId.hasSuffix(".v3")
         #endif
     }
 

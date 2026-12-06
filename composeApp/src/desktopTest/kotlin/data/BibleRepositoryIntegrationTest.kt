@@ -32,7 +32,7 @@ class BibleRepositoryIntegrationTest {
         clearCache()
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val original = BibleState.bibleBooks
-        val paths = mutableListOf<String>()
+        val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         val client = createHttpClient(AppHttpClientConfig(baseUrl = "biblebible-api.example.run.app"),
             engine = MockEngine { request ->
                 paths += request.url.encodedPath

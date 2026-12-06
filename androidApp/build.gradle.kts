@@ -39,6 +39,12 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
+        create("v3Debug") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".v3"
+            versionNameSuffix = "-v3"
+            matchingFallbacks += listOf("debug")
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
