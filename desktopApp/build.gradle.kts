@@ -78,9 +78,9 @@ compose.desktop {
                 dockName = "My BibleBible"
                 appCategory = "public.app-category.reference"
                 minimumSystemVersion = "12.0"
-                packageBuildVersion = "25"
+                packageBuildVersion = "26"
                 pkgPackageVersion = "3.2.0"
-                pkgPackageBuildVersion = "25"
+                pkgPackageBuildVersion = "26"
                 appStore = macAppStoreSignEnabled
                 entitlementsFile.set(project.file("entitlements.plist"))
                 runtimeEntitlementsFile.set(project.file("runtime-entitlements.plist"))
