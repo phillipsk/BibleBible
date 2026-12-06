@@ -2,8 +2,11 @@ package data.sermon
 
 import data.AppHttpClientConfig
 import data.bible.isLocalSunday
+import data.config.CloudFeatureFlagsDto
+import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
 import data.createHttpClient
+import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.security.ProtectedEndpoints
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -37,6 +40,7 @@ class SermonCompanionTest {
     fun tearDown() {
         cleanupPaths.forEach { path -> runCatching { File(path).delete() } }
         cleanupPaths.clear()
+        DebugBuildFlag.overrideForTesting = null
         SermonRepository.configureForTesting(store = InMemorySermonStore(), httpClient = null, recorder = null)
         CloudSessionManager.resetForTesting()
     }
@@ -187,5 +191,73 @@ class SermonCompanionTest {
         val rejectedOutcome = SermonRepository.processRecordedSermon(recorded, SermonOutputMode.BOTH)
         val rejected = assertIs<SermonProcessOutcome.NonSermonRejected>(rejectedOutcome)
         assertTrue(rejected.message.contains("non-sermon"))
+        // Even on rejection, local recording is preserved safely in local store
+        assertEquals(1, SermonRepository.savedSermons.size)
+    }
+
+    @Test
+    fun processRecordedSermonPersistsLocallyAndBacksUpInDebugOnGatewayFailure() = runTest {
+        DebugBuildFlag.overrideForTesting = true
+        val recorded = writeStubRecording()
+        CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                sessionToken = "debug-token-1",
+                features = CloudFeatureFlagsDto(
+                    sermonCompanionEnabled = true,
+                    sermonDebugRelaxGatesEnabled = true,
+                    sermonDebugCloudBackupEnabled = true,
+                    sermonDebugDiagnosticsEnabled = true,
+                ),
+            )
+        )
+
+        val seenPaths = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            seenPaths += request.url.encodedPath
+            when (request.url.encodedPath) {
+                ProtectedEndpoints.sermonProcessPath() ->
+                    respond(
+                        Json.encodeToString(
+                            SermonGatewayErrorDto(
+                                error = "Simulated transient server error",
+                                code = "upstream_timeout",
+                            )
+                        ),
+                        HttpStatusCode.BadGateway,
+                        jsonHeaders,
+                    )
+                ProtectedEndpoints.sermonBackupPath() ->
+                    respond(
+                        Json.encodeToString(
+                            SermonBackupResponseDto(
+                                backedUp = true,
+                                gcsUri = "gs://church-lake/raw/sermon-app-recordings/2026-12-06/test_pew_sermon.m4a",
+                                sermonId = "sermon-backup-1",
+                                bytes = recorded.byteCount,
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                else -> respond("{}", HttpStatusCode.NotFound, jsonHeaders)
+            }
+        }
+
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        val store = InMemorySermonStore()
+        SermonRepository.configureForTesting(store = store, httpClient = http, recorder = PlatformSermonRecorder())
+
+        val outcome = SermonRepository.processRecordedSermon(recorded, SermonOutputMode.BOTH)
+        val savedLocally = assertIs<SermonProcessOutcome.SavedLocally>(outcome)
+        assertTrue(savedLocally.sermon.pendingCloudSync)
+        assertEquals(
+            "gs://church-lake/raw/sermon-app-recordings/2026-12-06/test_pew_sermon.m4a",
+            savedLocally.sermon.cloudBackupUri,
+        )
+        assertEquals(1, SermonRepository.savedSermons.size)
+        assertTrue(seenPaths.contains(ProtectedEndpoints.sermonProcessPath()))
+        assertTrue(seenPaths.contains(ProtectedEndpoints.sermonBackupPath()))
+        assertEquals("Cloud GCS Backup", savedLocally.sermon.gateDiagnostics.first().label)
     }
 }

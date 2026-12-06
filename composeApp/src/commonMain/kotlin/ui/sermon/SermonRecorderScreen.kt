@@ -41,11 +41,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import data.auth.AuthRepository
 import data.bible.currentTimeMillis
+import data.config.CloudSessionManager
 import data.sermon.PlatformSermonRecorder
 import data.sermon.RecordedSermonFile
 import data.sermon.SermonOutputMode
 import data.sermon.SermonRepository
+import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.GoldSpinningProgressIndicator
@@ -224,6 +227,69 @@ internal fun SermonRecorderView(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+
+                val flags = CloudSessionManager.featureFlags
+                if (DebugBuildFlag.isDebug && flags.sermonDebugDiagnosticsEnabled) {
+                    val liveSignal = waveLevels.lastOrNull() ?: 0f
+                    val green = Color(0xFF6EE7B7)
+                    val authStatusText = if (AuthRepository.isSignedIn) {
+                        "Signed In"
+                    } else if (flags.sermonDebugRelaxGatesEnabled) {
+                        "Guest / Bypass · Relaxed"
+                    } else {
+                        "Guest · Strict Prod"
+                    }
+                    val lengthStatusText = when {
+                        elapsedSec >= 120 -> "${formatMinSec(elapsedSec)} · Prod Pass"
+                        flags.sermonDebugRelaxGatesEnabled && elapsedSec >= 3 -> "${formatMinSec(elapsedSec)} · Relaxed (Prod 2m+)"
+                        flags.sermonDebugRelaxGatesEnabled -> "${formatMinSec(elapsedSec)} · Need 3s Min"
+                        else -> "${formatMinSec(elapsedSec)} · Prod 2m+ Min"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF0E1A2C),
+                        border = BorderStroke(1.dp, Color(0x44FBD38D)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sermon_debug_gate_monitor"),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(12.dp),
+                        ) {
+                            Text(
+                                text = "V3 DEBUG GATE MONITOR",
+                                color = gold,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                            )
+                            DebugGateMonitorLine("Auth", authStatusText, AuthRepository.isSignedIn, gold, green)
+                            DebugGateMonitorLine("Length", lengthStatusText, elapsedSec >= 120, gold, green)
+                            DebugGateMonitorLine(
+                                "Mic Signal",
+                                if (liveSignal >= 0.28f) "Active Speech Level" else "Low / Quiet Pickup",
+                                liveSignal >= 0.28f,
+                                gold,
+                                green,
+                            )
+                            DebugGateMonitorLine(
+                                "Content Gate",
+                                if (flags.sermonDebugRelaxGatesEnabled) "Relaxed (Logs Gemini Verdict)" else "Strict Spoken Sermon Only",
+                                !flags.sermonDebugRelaxGatesEnabled,
+                                gold,
+                                green,
+                            )
+                            DebugGateMonitorLine(
+                                "Cloud Backup",
+                                if (flags.sermonDebugCloudBackupEnabled) "GCS Archive ON" else "Local Device Only",
+                                flags.sermonDebugCloudBackupEnabled,
+                                gold,
+                                green,
+                            )
+                        }
+                    }
+                }
             }
 
             val shownError = errorMessage ?: localError
@@ -356,4 +422,32 @@ internal fun formatMinSec(seconds: Int): String {
     val mStr = if (m < 10) "0$m" else m.toString()
     val sStr = if (s < 10) "0$s" else s.toString()
     return "$mStr:$sStr"
+}
+
+@Composable
+private fun DebugGateMonitorLine(
+    label: String,
+    statusText: String,
+    isGreen: Boolean,
+    amber: Color,
+    green: Color,
+) {
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFF94A3B8),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = statusText,
+            color = if (isGreen) green else amber,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
 }

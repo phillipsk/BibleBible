@@ -7,6 +7,7 @@ import data.analytics.AnalyticsTracker
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
 import data.httpClientCloudGateway
+import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.cache.DriverFactory
 import email.kevinphillips.biblebible.db.BibleBibleDatabase
 import email.kevinphillips.biblebible.getPlatformName
@@ -28,6 +29,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -170,10 +173,38 @@ internal object SermonRepository {
     var quotaStatus by mutableStateOf<SermonQuotaStatusDto?>(null)
         private set
 
+    private val sidecarJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     private fun store(): SermonStore = overrideStore ?: defaultStore
     private fun client(): HttpClient = overrideClient ?: httpClientCloudGateway
     internal fun recorder(): PlatformSermonRecorder = overrideRecorder ?: PlatformSermonRecorder().also {
         overrideRecorder = it
+    }
+
+    private fun sidecarFileName(sermonId: String): String =
+        "${sermonId.replace(Regex("[^a-zA-Z0-9._-]"), "_")}_diag.json"
+
+    private fun sidecarPathFor(sermon: SavedSermonRecord): String? {
+        val dir = sermon.localOriginalPath.substringBeforeLast('/', missingDelimiterValue = "")
+        return if (dir.isNotEmpty()) "$dir/${sidecarFileName(sermon.id)}" else null
+    }
+
+    private fun saveSidecar(sermon: SavedSermonRecord) {
+        val dto = SermonLocalSidecarDto(
+            voiceFocusEngine = sermon.voiceFocusEngine,
+            cloudBackupUri = sermon.cloudBackupUri,
+            debugGatesRelaxed = sermon.debugGatesRelaxed,
+            gateDiagnostics = sermon.gateDiagnostics,
+            pendingCloudSync = sermon.pendingCloudSync,
+            lastSyncError = sermon.lastSyncError,
+        )
+        runCatching {
+            val payload = sidecarJson.encodeToString(dto).encodeToByteArray()
+            recorder().writeLocalAudioBytes(sidecarFileName(sermon.id), payload)
+        }
     }
 
     internal fun configureForTesting(
@@ -184,11 +215,30 @@ internal object SermonRepository {
         overrideStore = store
         overrideClient = httpClient
         overrideRecorder = recorder
-        savedSermons = store?.listAll().orEmpty()
+        loadLocalSermons()
     }
 
     fun loadLocalSermons() {
-        savedSermons = store().listAll()
+        val rec = recorder()
+        savedSermons = store().listAll().map { row ->
+            val sidecar = sidecarPathFor(row)
+                ?.let { rec.readLocalAudioBytes(it) }
+                ?.let { bytes ->
+                    runCatching { sidecarJson.decodeFromString<SermonLocalSidecarDto>(bytes.decodeToString()) }.getOrNull()
+                }
+            if (sidecar != null) {
+                row.copy(
+                    voiceFocusEngine = sidecar.voiceFocusEngine ?: row.voiceFocusEngine,
+                    cloudBackupUri = sidecar.cloudBackupUri ?: row.cloudBackupUri,
+                    debugGatesRelaxed = sidecar.debugGatesRelaxed,
+                    gateDiagnostics = sidecar.gateDiagnostics,
+                    pendingCloudSync = sidecar.pendingCloudSync,
+                    lastSyncError = sidecar.lastSyncError ?: row.lastSyncError,
+                )
+            } else {
+                row
+            }
+        }
     }
 
     fun deleteLocalSermon(sermon: SavedSermonRecord) {
@@ -196,6 +246,7 @@ internal object SermonRepository {
         rec.deleteLocalFile(sermon.localOriginalPath)
         sermon.localRecapPath?.let { rec.deleteLocalFile(it) }
         sermon.localVoiceFocusPath?.let { rec.deleteLocalFile(it) }
+        sidecarPathFor(sermon)?.let { rec.deleteLocalFile(it) }
         store().delete(sermon.id)
         loadLocalSermons()
     }
@@ -232,16 +283,104 @@ internal object SermonRepository {
         }
     }
 
+    private suspend fun backupRawSermonAudioIfDebug(
+        recorded: RecordedSermonFile,
+        audioBytes: ByteArray,
+    ): String? {
+        if (!DebugBuildFlag.isDebug || !CloudSessionManager.featureFlags.sermonDebugCloudBackupEnabled) {
+            return null
+        }
+        if (!CloudSessionManager.isGatewayConfigured) return null
+        val baseUrl = CloudSessionManager.configuredGatewayUrl
+        val prefix = if ("://" in baseUrl) baseUrl else "https://$baseUrl"
+        val endpoint = "$prefix${ProtectedEndpoints.sermonBackupPath()}"
+        val token = CloudSessionManager.sessionToken.ifBlank {
+            CloudSessionManager.refreshSessionToken(client()).orEmpty()
+        }
+        if (token.isBlank()) return null
+
+        return runCatching {
+            val resp = withContext(Dispatchers.IO) {
+                client().post {
+                    expectSuccess = false
+                    url(endpoint)
+                    timeout {
+                        requestTimeoutMillis = 180_000L
+                        socketTimeoutMillis = 180_000L
+                        connectTimeoutMillis = 30_000L
+                    }
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    header(ProtectedEndpoints.headerClientPlatform(), getPlatformName())
+                    header(ProtectedEndpoints.headerClientDeviceId(), AnalyticsTracker.deviceId)
+                    header("X-Sermon-Debug-Mode", "true")
+                    header("X-Sermon-File-Name", recorded.fileName)
+                    header("X-Sermon-Duration-Sec", recorded.durationSec.toString())
+                    contentType(runCatching { ContentType.parse(recorded.mimeType) }.getOrDefault(ContentType("audio", "mp4")))
+                    setBody(audioBytes)
+                }
+            }
+            if (resp.status.isSuccess()) {
+                resp.body<SermonBackupResponseDto>().gcsUri
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun saveDraftRecord(record: SavedSermonRecord) {
+        store().save(record)
+        saveSidecar(record)
+        loadLocalSermons()
+    }
+
     @OptIn(ExperimentalEncodingApi::class)
     suspend fun processRecordedSermon(
         recorded: RecordedSermonFile,
         outputMode: SermonOutputMode,
+        existingRecordId: String? = null,
     ): SermonProcessOutcome {
+        val existingRecord = existingRecordId?.let { id ->
+            savedSermons.firstOrNull { it.id == id } ?: store().get(id)
+        } ?: store().listAll().firstOrNull { it.localOriginalPath == recorded.filePath }
+        val draftId = existingRecord?.id ?: "local_${recorded.fileName.substringBeforeLast('.')}_${currentTimeMillis()}"
+        val baseDraft = SavedSermonRecord(
+            id = draftId,
+            title = existingRecord?.title ?: "Saved Church Recording (${recorded.durationSec}s)",
+            createdAt = existingRecord?.createdAt ?: currentTimeMillis(),
+            localOriginalPath = recorded.filePath,
+            localRecapPath = existingRecord?.localRecapPath,
+            localVoiceFocusPath = existingRecord?.localVoiceFocusPath,
+            outputMode = outputMode,
+            originalDurationSec = recorded.durationSec.toInt(),
+            spokenDurationSec = existingRecord?.spokenDurationSec ?: recorded.durationSec.toInt(),
+            musicSkippedSec = existingRecord?.musicSkippedSec ?: 0,
+            summary = existingRecord?.summary ?: "Recording saved locally on this device. Uploading for AI recap and cloud backup...",
+            keyTakeaway = existingRecord?.keyTakeaway.orEmpty(),
+            recapScript = existingRecord?.recapScript.orEmpty(),
+            scriptureTimestamps = existingRecord?.scriptureTimestamps.orEmpty(),
+            voiceFocusEngine = existingRecord?.voiceFocusEngine,
+            cloudBackupUri = existingRecord?.cloudBackupUri,
+            debugGatesRelaxed = existingRecord?.debugGatesRelaxed ?: false,
+            gateDiagnostics = existingRecord?.gateDiagnostics.orEmpty(),
+            pendingCloudSync = true,
+            lastSyncError = null,
+        )
+        // Always persist locally BEFORE any network request so recordings are never lost
+        saveDraftRecord(baseDraft)
+
         val audioBytes = recorder().readLocalAudioBytes(recorded.filePath)
-            ?: return SermonProcessOutcome.Error("Unable to read local sermon recording.")
+            ?: return run {
+                val errMsg = "Saved record metadata only; audio file could not be read."
+                val failed = baseDraft.copy(lastSyncError = errMsg, summary = errMsg)
+                saveDraftRecord(failed)
+                SermonProcessOutcome.SavedLocally(failed, errMsg)
+            }
 
         if (!CloudSessionManager.isGatewayConfigured) {
-            return SermonProcessOutcome.Error("Cloud gateway URL is not configured.")
+            val errMsg = "Cloud gateway URL is not configured."
+            val saved = baseDraft.copy(lastSyncError = errMsg, summary = "Saved safely on this device. $errMsg")
+            saveDraftRecord(saved)
+            return SermonProcessOutcome.SavedLocally(saved, errMsg)
         }
 
         val baseUrl = CloudSessionManager.configuredGatewayUrl
@@ -251,7 +390,10 @@ internal object SermonRepository {
             CloudSessionManager.refreshSessionToken(client()).orEmpty()
         }
         if (token.isBlank()) {
-            return SermonProcessOutcome.Error("Session authentication unavailable. Please check your connection.")
+            val errMsg = "Session authentication unavailable. Saved safely on your phone; tap Retry when online."
+            val saved = baseDraft.copy(lastSyncError = errMsg, summary = errMsg)
+            saveDraftRecord(saved)
+            return SermonProcessOutcome.SavedLocally(saved, errMsg)
         }
 
         val requestPayload = SermonProcessRequestDto(
@@ -261,7 +403,47 @@ internal object SermonRepository {
             outputMode = outputMode.wireValue,
             audioBase64 = Base64.encode(audioBytes),
             deviceId = AnalyticsTracker.deviceId,
+            debugMode = DebugBuildFlag.isDebug,
         )
+
+        suspend fun persistFallback(
+            errMsg: String,
+            code: String = "",
+        ): SavedSermonRecord {
+            val backupUri = baseDraft.cloudBackupUri ?: backupRawSermonAudioIfDebug(recorded, audioBytes)
+            val updated = baseDraft.copy(
+                cloudBackupUri = backupUri,
+                pendingCloudSync = true,
+                lastSyncError = errMsg,
+                summary = if (!backupUri.isNullOrBlank()) {
+                    "Saved on this device and backed up to Cloud GCS. $errMsg"
+                } else {
+                    "Saved safely on this device. $errMsg"
+                },
+                gateDiagnostics = listOfNotNull(
+                    backupUri?.let {
+                        SermonGateDiagnosticDto(
+                            gate = "cloud_backup",
+                            label = "Cloud GCS Backup",
+                            status = "PASS",
+                            detail = "Raw recording safely archived to $it",
+                            wouldBlockInProd = false,
+                        )
+                    },
+                    code.takeIf { it.isNotBlank() }?.let {
+                        SermonGateDiagnosticDto(
+                            gate = "server_error",
+                            label = "Server Check",
+                            status = "BLOCKED",
+                            detail = "$it: $errMsg",
+                            wouldBlockInProd = true,
+                        )
+                    },
+                ),
+            )
+            saveDraftRecord(updated)
+            return updated
+        }
 
         return try {
             val response = withContext(Dispatchers.IO) {
@@ -285,27 +467,35 @@ internal object SermonRepository {
                 val errDto = runCatching { response.body<SermonGatewayErrorDto>() }.getOrNull()
                 val code = errDto?.code.orEmpty()
                 val msg = errDto?.error?.takeIf { it.isNotBlank() } ?: "Processing failed (HTTP ${response.status.value})."
-                return when {
-                    response.status.value == 422 || code == "non_sermon_rejected" -> {
-                        AnalyticsTracker.track("sermon_rejected_non_sermon", "sermons")
-                        SermonProcessOutcome.NonSermonRejected(msg)
+                val fallback = persistFallback(msg, code)
+                val needsUpgrade = code == "anon_quota_exceeded" || code == "attestation_or_auth_required"
+                return if (DebugBuildFlag.isDebug) {
+                    SermonProcessOutcome.SavedLocally(fallback, msg, requiresSignInUpgrade = needsUpgrade)
+                } else {
+                    when {
+                        response.status.value == 422 || code == "non_sermon_rejected" -> {
+                            AnalyticsTracker.track("sermon_rejected_non_sermon", "sermons")
+                            SermonProcessOutcome.NonSermonRejected(msg, savedSermon = fallback)
+                        }
+                        response.status.value == 429 || "quota" in code || "limit" in code -> {
+                            AnalyticsTracker.track("sermon_quota_exceeded", "sermons", mapOf("code" to code))
+                            SermonProcessOutcome.QuotaExceeded(
+                                code = code,
+                                message = msg,
+                                requiresSignInUpgrade = needsUpgrade,
+                                savedSermon = fallback,
+                            )
+                        }
+                        response.status.value == 403 && "attestation" in code -> {
+                            SermonProcessOutcome.QuotaExceeded(
+                                code = code,
+                                message = msg,
+                                requiresSignInUpgrade = true,
+                                savedSermon = fallback,
+                            )
+                        }
+                        else -> SermonProcessOutcome.SavedLocally(fallback, msg)
                     }
-                    response.status.value == 429 || "quota" in code || "limit" in code -> {
-                        AnalyticsTracker.track("sermon_quota_exceeded", "sermons", mapOf("code" to code))
-                        SermonProcessOutcome.QuotaExceeded(
-                            code = code,
-                            message = msg,
-                            requiresSignInUpgrade = code == "anon_quota_exceeded" || code == "attestation_or_auth_required",
-                        )
-                    }
-                    response.status.value == 403 && "attestation" in code -> {
-                        SermonProcessOutcome.QuotaExceeded(
-                            code = code,
-                            message = msg,
-                            requiresSignInUpgrade = true,
-                        )
-                    }
-                    else -> SermonProcessOutcome.Error(msg)
                 }
             }
 
@@ -320,7 +510,7 @@ internal object SermonRepository {
             val saved = SavedSermonRecord(
                 id = dto.sermonId,
                 title = dto.title,
-                createdAt = currentTimeMillis(),
+                createdAt = baseDraft.createdAt,
                 localOriginalPath = recorded.filePath,
                 localRecapPath = recapPath,
                 localVoiceFocusPath = voiceFocusPath,
@@ -333,8 +523,18 @@ internal object SermonRepository {
                 recapScript = dto.recapScript,
                 scriptureTimestamps = dto.scriptureTimestamps,
                 voiceFocusEngine = dto.voiceFocusEngine,
+                cloudBackupUri = dto.cloudBackupUri ?: baseDraft.cloudBackupUri,
+                debugGatesRelaxed = dto.debugGatesRelaxed,
+                gateDiagnostics = dto.gateDiagnostics,
+                pendingCloudSync = false,
+                lastSyncError = null,
             )
+            if (draftId != saved.id) {
+                store().delete(draftId)
+                sidecarPathFor(baseDraft)?.let { rec.deleteLocalFile(it) }
+            }
             store().save(saved)
+            saveSidecar(saved)
             loadLocalSermons()
             dto.quota?.let { quotaStatus = it }
             AnalyticsTracker.track(
@@ -349,7 +549,25 @@ internal object SermonRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SermonProcessOutcome.Error(e.message ?: "Unable to process sermon recording.")
+            val msg = e.message ?: "Unable to reach cloud gateway. Recording saved safely on this device."
+            val fallback = persistFallback(msg)
+            SermonProcessOutcome.SavedLocally(fallback, msg)
         }
+    }
+
+    suspend fun retrySavedSermon(sermon: SavedSermonRecord): SermonProcessOutcome {
+        val bytes = recorder().readLocalAudioBytes(sermon.localOriginalPath)
+        val recorded = RecordedSermonFile(
+            filePath = sermon.localOriginalPath,
+            fileName = sermon.localOriginalPath.substringAfterLast('/', "sermon.m4a"),
+            mimeType = if (sermon.localOriginalPath.endsWith(".mp3", ignoreCase = true)) "audio/mpeg" else "audio/mp4",
+            durationSec = sermon.originalDurationSec.toLong().coerceAtLeast(1L),
+            byteCount = bytes?.size?.toLong() ?: 0L,
+        )
+        return processRecordedSermon(
+            recorded = recorded,
+            outputMode = sermon.outputMode,
+            existingRecordId = sermon.id,
+        )
     }
 }

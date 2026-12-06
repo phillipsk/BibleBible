@@ -50,10 +50,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.auth.AuthRepository
+import data.config.CloudSessionManager
 import data.sermon.SavedSermonRecord
 import data.sermon.SermonProcessOutcome
 import data.sermon.SermonRepository
 import data.sermon.SermonScriptureTimestampDto
+import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.launch
 import ui.audio.ChapterAudioStatus
 import ui.audio.rememberPlatformChapterAudioPlayer
@@ -110,22 +112,31 @@ internal fun SermonCompanionScreen(
                             showRecorder = false
                             selectedSermon = outcome.sermon
                         }
+                        is SermonProcessOutcome.SavedLocally -> {
+                            isProcessing = false
+                            showRecorder = false
+                            selectedSermon = outcome.sermon
+                        }
                         is SermonProcessOutcome.QuotaExceeded -> {
                             isProcessing = false
                             if (outcome.requiresSignInUpgrade && !isSignedIn) {
                                 showRecorder = false
+                                selectedSermon = outcome.savedSermon ?: selectedSermon
                                 onRequestSignIn(outcome.message)
                             } else {
-                                recorderError = outcome.message
+                                recorderError = "${outcome.message} Recording was saved locally."
+                                selectedSermon = outcome.savedSermon ?: selectedSermon
                             }
                         }
                         is SermonProcessOutcome.NonSermonRejected -> {
                             isProcessing = false
-                            recorderError = outcome.message
+                            recorderError = "${outcome.message} Recording was saved locally."
+                            selectedSermon = outcome.savedSermon ?: selectedSermon
                         }
                         is SermonProcessOutcome.Error -> {
                             isProcessing = false
                             recorderError = outcome.message
+                            selectedSermon = outcome.savedSermon ?: selectedSermon
                         }
                     }
                 }
@@ -357,12 +368,17 @@ internal fun SermonCompanionScreen(
                                 activeSermon.voiceFocusEngine == "ffmpeg_option3" -> "FFmpeg Option 3 Fallback · -19 LUFS"
                                 else -> "DeepFilterNet3 Neural · -19 LUFS"
                             }
+                            val backupBadge = when {
+                                !activeSermon.cloudBackupUri.isNullOrBlank() -> "Backed up to Cloud GCS"
+                                activeSermon.pendingCloudSync -> "Saved Locally · Tap Retry"
+                                else -> "Stored on device"
+                            }
                             Text(
                                 text = listOfNotNull(
                                     "${(activeSermon.spokenDurationSec / 60)}m preaching",
                                     "${(activeSermon.musicSkippedSec / 60)}m music skipped",
                                     engineBadge,
-                                    "Stored on device",
+                                    backupBadge,
                                 ).joinToString(" · "),
                                 color = gold,
                                 fontSize = 11.5.sp,
@@ -375,6 +391,35 @@ internal fun SermonCompanionScreen(
                                     fontSize = 13.5.sp,
                                     lineHeight = 20.sp,
                                 )
+                            }
+                            if (activeSermon.pendingCloudSync || !activeSermon.lastSyncError.isNullOrBlank()) {
+                                var retrying by remember(activeSermon.id) { mutableStateOf(false) }
+                                Button(
+                                    enabled = !retrying,
+                                    onClick = {
+                                        retrying = true
+                                        scope.launch {
+                                            val outcome = SermonRepository.retrySavedSermon(activeSermon)
+                                            retrying = false
+                                            when (outcome) {
+                                                is SermonProcessOutcome.Success -> selectedSermon = outcome.sermon
+                                                is SermonProcessOutcome.SavedLocally -> selectedSermon = outcome.sermon
+                                                else -> selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id } ?: selectedSermon
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(backgroundColor = gold, contentColor = Color(0xFF09111E)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("sermon_retry_cloud_btn"),
+                                ) {
+                                    Text(
+                                        text = if (retrying) "Uploading & Processing..." else "Retry Cloud Backup & AI",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                    )
+                                }
                             }
 
                             // Track selection buttons
@@ -568,6 +613,60 @@ internal fun SermonCompanionScreen(
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // V3 Debug Gate Checks Diagnostic Report
+                if (DebugBuildFlag.isDebug &&
+                    CloudSessionManager.featureFlags.sermonDebugDiagnosticsEnabled &&
+                    activeSermon.gateDiagnostics.isNotEmpty()
+                ) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF0E1A2C),
+                            border = BorderStroke(1.dp, Color(0x44FBD38D)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sermon_debug_gate_report"),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(14.dp),
+                            ) {
+                                Text(
+                                    text = "V3 DEBUG GATE CHECKS",
+                                    color = gold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                )
+                                activeSermon.gateDiagnostics.forEach { diag ->
+                                    val badgeColor = when (diag.status) {
+                                        "PASS" -> Color(0xFF6EE7B7)
+                                        "RELAXED" -> gold
+                                        else -> coral
+                                    }
+                                    val badgeLabel = if (diag.status == "RELAXED" && diag.wouldBlockInProd) {
+                                        "RELAXED · WOULD BLOCK IN PROD"
+                                    } else {
+                                        diag.status
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(diag.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text(badgeLabel, color = badgeColor, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        if (diag.detail.isNotBlank()) {
+                                            Text(diag.detail, color = Color(0xFFCBD5E1), fontSize = 11.5.sp, lineHeight = 16.sp)
+                                        }
                                     }
                                 }
                             }

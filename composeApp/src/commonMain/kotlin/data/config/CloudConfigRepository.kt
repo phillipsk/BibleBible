@@ -120,6 +120,9 @@ internal data class CloudFeatureFlagsDto(
     @SerialName("homeSundayBannerEnabled") val homeSundayBannerEnabled: Boolean = true,
     @SerialName("homeBlendLayout") val homeBlendLayout: String = "blend_1",
     @SerialName("userAccountsEnabled") val userAccountsEnabled: Boolean = true,
+    @SerialName("sermonDebugRelaxGatesEnabled") val sermonDebugRelaxGatesEnabled: Boolean = false,
+    @SerialName("sermonDebugCloudBackupEnabled") val sermonDebugCloudBackupEnabled: Boolean = false,
+    @SerialName("sermonDebugDiagnosticsEnabled") val sermonDebugDiagnosticsEnabled: Boolean = false,
 )
 
 @Serializable

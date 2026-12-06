@@ -91,7 +91,7 @@ internal actual class PlatformSermonRecorder actual constructor() {
             setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             setAudioSamplingRate(48_000)
             setAudioChannels(1)
-            setAudioEncodingBitRate(64_000)
+            setAudioEncodingBitRate(48_000)
             setOutputFile(outFile.absolutePath)
             prepare()
             start()

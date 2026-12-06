@@ -11,9 +11,10 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetooth
 import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
 import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
-import platform.AVFAudio.AVAudioSessionModeVoiceChat
+import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFAudio.AVEncoderAudioQualityKey
+import platform.AVFAudio.AVEncoderBitRateKey
 import platform.AVFAudio.AVFormatIDKey
 import platform.AVFAudio.AVNumberOfChannelsKey
 import platform.AVFAudio.AVSampleRateKey
@@ -58,7 +59,7 @@ internal actual class PlatformSermonRecorder actual constructor() {
         val session = AVAudioSession.sharedInstance()
         session.setCategory(
             AVAudioSessionCategoryPlayAndRecord,
-            mode = AVAudioSessionModeVoiceChat,
+            mode = AVAudioSessionModeDefault,
             options = AVAudioSessionCategoryOptionDefaultToSpeaker or AVAudioSessionCategoryOptionAllowBluetooth,
             error = null,
         )
@@ -70,6 +71,7 @@ internal actual class PlatformSermonRecorder actual constructor() {
             AVFormatIDKey to 1633772320, // 'aac ' kAudioFormatMPEG4AAC
             AVSampleRateKey to 48000.0,
             AVNumberOfChannelsKey to 1,
+            AVEncoderBitRateKey to 48000,
             AVEncoderAudioQualityKey to AVAudioQualityHigh,
         )
         val avRecorder = AVAudioRecorder(uRL = outUrl, settings = settings, error = null)

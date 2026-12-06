@@ -52,6 +52,23 @@ internal data class SermonQuotaStatusDto(
 )
 
 @Serializable
+internal data class SermonGateDiagnosticDto(
+    @SerialName("gate") val gate: String = "",
+    @SerialName("label") val label: String = "",
+    @SerialName("status") val status: String = "PASS",
+    @SerialName("detail") val detail: String = "",
+    @SerialName("wouldBlockInProd") val wouldBlockInProd: Boolean = false,
+)
+
+@Serializable
+internal data class SermonBackupResponseDto(
+    @SerialName("backedUp") val backedUp: Boolean = false,
+    @SerialName("gcsUri") val gcsUri: String? = null,
+    @SerialName("sermonId") val sermonId: String = "",
+    @SerialName("bytes") val bytes: Long = 0L,
+)
+
+@Serializable
 internal data class SermonProcessRequestDto(
     @SerialName("fileName") val fileName: String = "sermon.m4a",
     @SerialName("mimeType") val mimeType: String = "audio/mp4",
@@ -59,6 +76,7 @@ internal data class SermonProcessRequestDto(
     @SerialName("outputMode") val outputMode: String = "both",
     @SerialName("audioBase64") val audioBase64: String = "",
     @SerialName("deviceId") val deviceId: String = "",
+    @SerialName("debugMode") val debugMode: Boolean = false,
 )
 
 @Serializable
@@ -78,6 +96,9 @@ internal data class SermonProcessResponseDto(
     @SerialName("recapScript") val recapScript: String = "",
     @SerialName("scriptureTimestamps") val scriptureTimestamps: List<SermonScriptureTimestampDto> = emptyList(),
     @SerialName("voiceFocusEngine") val voiceFocusEngine: String? = null,
+    @SerialName("cloudBackupUri") val cloudBackupUri: String? = null,
+    @SerialName("debugGatesRelaxed") val debugGatesRelaxed: Boolean = false,
+    @SerialName("gateDiagnostics") val gateDiagnostics: List<SermonGateDiagnosticDto> = emptyList(),
     @SerialName("aiRecapAudioBase64") val aiRecapAudioBase64: String? = null,
     @SerialName("voiceFocusAudioBase64") val voiceFocusAudioBase64: String? = null,
     @SerialName("quota") val quota: SermonQuotaStatusDto? = null,
@@ -87,6 +108,16 @@ internal data class SermonProcessResponseDto(
 internal data class SermonGatewayErrorDto(
     @SerialName("error") val error: String = "",
     @SerialName("code") val code: String = "",
+)
+
+@Serializable
+internal data class SermonLocalSidecarDto(
+    val voiceFocusEngine: String? = null,
+    val cloudBackupUri: String? = null,
+    val debugGatesRelaxed: Boolean = false,
+    val gateDiagnostics: List<SermonGateDiagnosticDto> = emptyList(),
+    val pendingCloudSync: Boolean = false,
+    val lastSyncError: String? = null,
 )
 
 internal data class SavedSermonRecord(
@@ -105,11 +136,32 @@ internal data class SavedSermonRecord(
     val recapScript: String,
     val scriptureTimestamps: List<SermonScriptureTimestampDto> = emptyList(),
     val voiceFocusEngine: String? = null,
+    val cloudBackupUri: String? = null,
+    val debugGatesRelaxed: Boolean = false,
+    val gateDiagnostics: List<SermonGateDiagnosticDto> = emptyList(),
+    val pendingCloudSync: Boolean = false,
+    val lastSyncError: String? = null,
 )
 
 internal sealed interface SermonProcessOutcome {
     data class Success(val sermon: SavedSermonRecord, val quota: SermonQuotaStatusDto?) : SermonProcessOutcome
-    data class QuotaExceeded(val code: String, val message: String, val requiresSignInUpgrade: Boolean) : SermonProcessOutcome
-    data class NonSermonRejected(val message: String) : SermonProcessOutcome
-    data class Error(val message: String) : SermonProcessOutcome
+    data class SavedLocally(
+        val sermon: SavedSermonRecord,
+        val message: String,
+        val requiresSignInUpgrade: Boolean = false,
+    ) : SermonProcessOutcome
+    data class QuotaExceeded(
+        val code: String,
+        val message: String,
+        val requiresSignInUpgrade: Boolean,
+        val savedSermon: SavedSermonRecord? = null,
+    ) : SermonProcessOutcome
+    data class NonSermonRejected(
+        val message: String,
+        val savedSermon: SavedSermonRecord? = null,
+    ) : SermonProcessOutcome
+    data class Error(
+        val message: String,
+        val savedSermon: SavedSermonRecord? = null,
+    ) : SermonProcessOutcome
 }

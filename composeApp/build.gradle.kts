@@ -186,6 +186,7 @@ val generateProtectedEndpoints = tasks.register("generateProtectedEndpoints") {
             "meSyncPath" to "/v1/me/sync",
             "sermonQuotaPath" to "/v1/sermons/quota",
             "sermonProcessPath" to "/v1/sermons/process",
+            "sermonBackupPath" to "/v1/sermons/backup",
             "headerClientPlatform" to "X-Client-Platform",
             "headerClientDeviceId" to "X-Client-Device-Id",
             "headerClientIntegrity" to "X-Client-Integrity",

@@ -28,6 +28,7 @@ import data.config.CloudSessionManager
 import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.serialization.json.Json
 import ui.auth.SignInDialog
+import ui.sermon.SermonRecorderView
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -228,5 +229,64 @@ class SermonCompanionAndAuthUiTest {
             assertTrue(dismissed)
         }
         assertFalse(AuthRepository.isSignedIn)
+    }
+
+    @Test
+    fun sermonRecorderShowsDebugGateMonitorOnlyInDebugWithDiagnosticsEnabled() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(
+                    sermonCompanionEnabled = true,
+                    sermonDebugRelaxGatesEnabled = true,
+                    sermonDebugCloudBackupEnabled = true,
+                    sermonDebugDiagnosticsEnabled = true,
+                ),
+            )
+        )
+        DebugBuildFlag.overrideForTesting = true
+        setContent {
+            BibleBibleTheme {
+                SermonRecorderView(
+                    isProcessing = false,
+                    errorMessage = null,
+                    onCancel = {},
+                    onStopAndProcess = { _, _, _ -> },
+                )
+            }
+        }
+        mainClock.advanceTimeBy(100L)
+        onNodeWithTag("sermon_debug_gate_monitor").assertIsDisplayed()
+        onNodeWithText("V3 DEBUG GATE MONITOR").assertIsDisplayed()
+        onNodeWithText("Relaxed (Logs Gemini Verdict)").assertIsDisplayed()
+        onNodeWithText("GCS Archive ON").assertIsDisplayed()
+    }
+
+    @Test
+    fun sermonRecorderHidesDebugGateMonitorInReleaseBuild() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(
+                    sermonCompanionEnabled = true,
+                    sermonDebugRelaxGatesEnabled = true,
+                    sermonDebugCloudBackupEnabled = true,
+                    sermonDebugDiagnosticsEnabled = true,
+                ),
+            )
+        )
+        DebugBuildFlag.overrideForTesting = false
+        setContent {
+            BibleBibleTheme {
+                SermonRecorderView(
+                    isProcessing = false,
+                    errorMessage = null,
+                    onCancel = {},
+                    onStopAndProcess = { _, _, _ -> },
+                )
+            }
+        }
+        mainClock.advanceTimeBy(100L)
+        onNodeWithTag("sermon_debug_gate_monitor").assertDoesNotExist()
     }
 }
