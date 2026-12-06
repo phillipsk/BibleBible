@@ -16,6 +16,7 @@ import data.bible.BibleState
 import data.notifications.AndroidNotificationPermissionHost
 import data.notifications.VotdNotificationController
 import data.notifications.parseVotdNotificationPayload
+import data.sermon.AndroidAudioPermissionHost
 import email.kevinphillips.biblebible.cache.DriverFactory
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +27,11 @@ class MainActivity : ComponentActivity() {
             AndroidNotificationPermissionHost.onPermissionResult(granted)
         }
 
+    private val audioPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            AndroidAudioPermissionHost.onPermissionResult(granted)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -34,6 +40,7 @@ class MainActivity : ComponentActivity() {
         )
         DriverFactory.context = applicationContext
         AndroidNotificationPermissionHost.attach(this, notificationPermissionLauncher)
+        AndroidAudioPermissionHost.attach(this, audioPermissionLauncher)
         VotdNotificationController.refresh()
         skipNextResumeRefresh = true
         applyLaunchIntent(intent)
@@ -54,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         AndroidNotificationPermissionHost.detach(this)
+        AndroidAudioPermissionHost.detach(this)
         super.onDestroy()
     }
 

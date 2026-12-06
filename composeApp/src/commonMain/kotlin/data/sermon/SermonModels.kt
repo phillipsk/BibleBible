@@ -1,0 +1,113 @@
+package data.sermon
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+internal enum class SermonOutputMode(val wireValue: String, val label: String) {
+    BOTH("both", "Both (AI Recap + Voice Focus)"),
+    AI_STUDIO_RECAP("ai_recap", "AI Studio Recap (Max 2m)"),
+    VOICE_FOCUS("voice_focus", "Option 3 Voice Focus"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): SermonOutputMode =
+            entries.firstOrNull { it.wireValue.equals(value.trim(), ignoreCase = true) } ?: BOTH
+    }
+}
+
+@Serializable
+internal data class SermonScriptureTimestampDto(
+    @SerialName("reference") val reference: String = "",
+    @SerialName("bookUsfm") val bookUsfm: String = "PSA",
+    @SerialName("chapter") val chapter: Int = 1,
+    @SerialName("verseStart") val verseStart: Int = 1,
+    @SerialName("verseEnd") val verseEnd: Int = 1,
+    @SerialName("timestampSeconds") val timestampSeconds: Int = 0,
+    @SerialName("contextSnippet") val contextSnippet: String = "",
+)
+
+@Serializable
+internal data class SermonQuotaLimitsDto(
+    @SerialName("maxPerDay") val maxPerDay: Int = 1,
+    @SerialName("maxPerWeek") val maxPerWeek: Int = 1,
+    @SerialName("maxPerMonth") val maxPerMonth: Int = 2,
+    @SerialName("maxDurationSec") val maxDurationSec: Int = 3600,
+)
+
+@Serializable
+internal data class SermonQuotaCountsDto(
+    @SerialName("today") val today: Int = 0,
+    @SerialName("thisWeek") val thisWeek: Int = 0,
+    @SerialName("thisMonth") val thisMonth: Int = 0,
+)
+
+@Serializable
+internal data class SermonQuotaStatusDto(
+    @SerialName("tier") val tier: String = "anon",
+    @SerialName("isSignedIn") val isSignedIn: Boolean = false,
+    @SerialName("limits") val limits: SermonQuotaLimitsDto = SermonQuotaLimitsDto(),
+    @SerialName("used") val used: SermonQuotaCountsDto = SermonQuotaCountsDto(),
+    @SerialName("remaining") val remaining: SermonQuotaCountsDto = SermonQuotaCountsDto(),
+    @SerialName("globalRemainingToday") val globalRemainingToday: Int = 100,
+)
+
+@Serializable
+internal data class SermonProcessRequestDto(
+    @SerialName("fileName") val fileName: String = "sermon.m4a",
+    @SerialName("mimeType") val mimeType: String = "audio/mp4",
+    @SerialName("durationSec") val durationSec: Long = 0L,
+    @SerialName("outputMode") val outputMode: String = "both",
+    @SerialName("audioBase64") val audioBase64: String = "",
+    @SerialName("deviceId") val deviceId: String = "",
+)
+
+@Serializable
+internal data class SermonProcessResponseDto(
+    @SerialName("sermonId") val sermonId: String = "",
+    @SerialName("title") val title: String = "Sunday Sermon Notes",
+    @SerialName("classification") val classification: String = "sermon",
+    @SerialName("confidence") val confidence: Double = 0.0,
+    @SerialName("outputMode") val outputMode: String = "both",
+    @SerialName("targetLufs") val targetLufs: Int = -19,
+    @SerialName("originalDurationSec") val originalDurationSec: Int = 0,
+    @SerialName("spokenDurationSec") val spokenDurationSec: Int = 0,
+    @SerialName("musicSkippedSec") val musicSkippedSec: Int = 0,
+    @SerialName("targetRecapDurationSec") val targetRecapDurationSec: Int = 90,
+    @SerialName("summary") val summary: String = "",
+    @SerialName("keyTakeaway") val keyTakeaway: String = "",
+    @SerialName("recapScript") val recapScript: String = "",
+    @SerialName("scriptureTimestamps") val scriptureTimestamps: List<SermonScriptureTimestampDto> = emptyList(),
+    @SerialName("aiRecapAudioBase64") val aiRecapAudioBase64: String? = null,
+    @SerialName("voiceFocusAudioBase64") val voiceFocusAudioBase64: String? = null,
+    @SerialName("quota") val quota: SermonQuotaStatusDto? = null,
+)
+
+@Serializable
+internal data class SermonGatewayErrorDto(
+    @SerialName("error") val error: String = "",
+    @SerialName("code") val code: String = "",
+)
+
+internal data class SavedSermonRecord(
+    val id: String,
+    val title: String,
+    val createdAt: Long,
+    val localOriginalPath: String,
+    val localRecapPath: String?,
+    val localVoiceFocusPath: String?,
+    val outputMode: SermonOutputMode,
+    val originalDurationSec: Int,
+    val spokenDurationSec: Int,
+    val musicSkippedSec: Int,
+    val summary: String,
+    val keyTakeaway: String,
+    val recapScript: String,
+    val scriptureTimestamps: List<SermonScriptureTimestampDto> = emptyList(),
+)
+
+internal sealed interface SermonProcessOutcome {
+    data class Success(val sermon: SavedSermonRecord, val quota: SermonQuotaStatusDto?) : SermonProcessOutcome
+    data class QuotaExceeded(val code: String, val message: String, val requiresSignInUpgrade: Boolean) : SermonProcessOutcome
+    data class NonSermonRejected(val message: String) : SermonProcessOutcome
+    data class Error(val message: String) : SermonProcessOutcome
+}

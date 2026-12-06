@@ -1,5 +1,6 @@
 import androidx.compose.ui.window.ComposeUIViewController
 import data.ai.IosOnDeviceAiBridgeRegistry
+import data.auth.IosOAuthBridgeRegistry
 import data.bible.BibleState
 import data.bible.bibleBooksFull
 import data.bible.dailyVerseRepository
@@ -70,6 +71,12 @@ fun registerIosOnDeviceAiBridge(
     IosOnDeviceAiBridgeRegistry.availabilityCheck = isAvailable
     IosOnDeviceAiBridgeRegistry.topicExtractor = extractTopics
     IosOnDeviceAiBridgeRegistry.reflectionGenerator = generateReflection
+}
+
+fun registerIosAppleSignInBridge(
+    appleSignIn: ((String?, String?, String?) -> Unit) -> Unit,
+) {
+    IosOAuthBridgeRegistry.appleSignInHandler = appleSignIn
 }
 
 fun MainViewController(): UIViewController {

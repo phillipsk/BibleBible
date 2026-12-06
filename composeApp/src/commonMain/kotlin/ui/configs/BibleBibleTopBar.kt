@@ -58,7 +58,7 @@ internal fun BibleBibleTopBar(
 private fun BibleBookTopBar() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = 4.dp, end = 8.dp)
+        modifier = Modifier.padding(start = 2.dp, end = 4.dp)
     ) {
         HomeTopBar()
     }
@@ -107,7 +107,7 @@ internal fun FloatingHomeTopBar(progress: () -> Float) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.padding(horizontal = 10.dp)) { BibleBookTopBar() }
+            Box(Modifier.padding(horizontal = 6.dp)) { BibleBookTopBar() }
         }
     }
 }

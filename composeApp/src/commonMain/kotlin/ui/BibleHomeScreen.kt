@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
+import data.auth.AuthRepository
 import data.bible.BibleState
 import data.bible.BookData
 import data.bible.Chapter
@@ -112,6 +113,7 @@ import data.bible.DailyVerseRepository
 import data.bible.RandomBookDiscoveryRepository
 import data.bible.dailyVerseRepository
 import data.bible.bibleBooksFull
+import data.bible.isLocalSunday
 import data.config.CloudSessionManager
 import data.notifications.VotdNotificationController
 import data.notifications.parseVerseRange
@@ -125,6 +127,8 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import ui.auth.AccountDialog
+import ui.auth.SignInDialog
 import ui.configs.BibleBibleTopBar
 import ui.configs.BottomSheetConfigView
 import ui.configs.DailyReminderTimePickerRow
@@ -135,6 +139,9 @@ import ui.plans.ReadingPlanTwinCard
 import ui.plans.ReadingPlansScreen
 import ui.search.InlineElasticSearchBox
 import ui.search.InlineElasticSearchResults
+import ui.sermon.HomeBlendActionStrip
+import ui.sermon.SermonCompanionScreen
+import ui.sermon.SundayServiceCompanionBanner
 import ui.shorts.BiblicalShortsEntryCard
 import ui.shorts.BiblicalShortsScreen
 
@@ -158,9 +165,11 @@ internal fun BibleHomeScreen(
         BibleState.showBiblicalShorts,
         BibleState.isSearchActive,
         BibleState.showReadingPlans,
+        BibleState.showSermonCompanion,
     ) {
         val activeScreen = when {
             BibleState.isSearchActive -> "spotlight_search"
+            BibleState.showSermonCompanion -> "sermon_companion"
             BibleState.showReadingPlans -> "reading_plans"
             BibleState.showBiblicalShorts -> "biblical_shorts"
             BibleState.showHomePage -> "home"
@@ -174,11 +183,13 @@ internal fun BibleHomeScreen(
         BibleState.showBiblicalShorts,
         BibleState.isSearchActive,
         BibleState.showReadingPlans,
+        BibleState.showSermonCompanion,
     ) {
         if (BibleState.autoDemoTourEnabled &&
             !BibleState.showBiblicalShorts &&
             !BibleState.isSearchActive &&
-            !BibleState.showReadingPlans
+            !BibleState.showReadingPlans &&
+            !BibleState.showSermonCompanion
         ) {
             BibleState.showHomePage = true
             delay(3500L)
@@ -210,6 +221,9 @@ internal fun BibleHomeScreen(
         !BibleState.showBiblicalShorts &&
         !BibleState.isSearchActive &&
         !BibleState.showReadingPlans &&
+        !BibleState.showSermonCompanion &&
+        !BibleState.showSignInDialog &&
+        !BibleState.showAccountDialog &&
         !BibleState.autoDemoTourEnabled &&
         VotdNotificationController.shouldShowOptInPrompt
     ) {
@@ -288,7 +302,8 @@ internal fun BibleHomeScreen(
     val isBottomSheetExpanded = localScaffoldState.bottomSheetState.isExpanded
     val isHome = BibleState.showHomePage &&
         !BibleState.showBiblicalShorts &&
-        !BibleState.showReadingPlans
+        !BibleState.showReadingPlans &&
+        !BibleState.showSermonCompanion
     val hasActiveInlineSearch = BibleState.isInlineSearchFocused || BibleState.inlineSearchQuery.isNotBlank()
     val homeBackSwipe = remember(scope) { SwipeTransition(scope) }
     val animateHomeRightSwipe = CloudSessionManager.featureFlags.homeSwipePreviewEnabled
@@ -345,11 +360,19 @@ internal fun BibleHomeScreen(
             BibleState.exitReadingPlansToHome()
         }
     }
+    LaunchedEffect(flags.sermonCompanionEnabled) {
+        if (!flags.sermonCompanionEnabled && BibleState.showSermonCompanion) {
+            BibleState.exitSermonCompanionToHome()
+        }
+    }
     val exitShorts: () -> Unit = { BibleState.exitBiblicalShortsToHome() }
     val exitReader: () -> Unit = { BibleState.onHomeClick() }
 
     val navigateBackFromReader: () -> Unit = {
-        if (BibleState.returnToShortsOnBack || BibleState.returnToPlansOnBack) {
+        if (BibleState.returnToShortsOnBack ||
+            BibleState.returnToPlansOnBack ||
+            BibleState.returnToSermonsOnBack
+        ) {
             BibleState.navigateBackFromReader()
         } else if (flags.homeSwipePreviewEnabled) {
             homeBackSwipe.goBack(exitReader)
@@ -362,6 +385,11 @@ internal fun BibleHomeScreen(
     }
     val handleBackNavigation: () -> Unit = {
         when {
+            BibleState.showSignInDialog -> {
+                BibleState.showSignInDialog = false
+                BibleState.signInPromptReason = null
+            }
+            BibleState.showAccountDialog -> BibleState.showAccountDialog = false
             isBottomSheetExpanded -> scope.launch {
                 localScaffoldState.bottomSheetState.collapse()
             }
@@ -369,6 +397,7 @@ internal fun BibleHomeScreen(
                 BibleState.closeSpotlightSearch()
                 focusManager.clearFocus()
             }
+            BibleState.showSermonCompanion -> BibleState.exitSermonCompanionToHome()
             BibleState.showReadingPlans -> BibleState.exitReadingPlansToHome()
             BibleState.showBiblicalShorts -> navigateBackFromShorts()
             !isHome -> navigateBackFromReader()
@@ -376,7 +405,7 @@ internal fun BibleHomeScreen(
     }
 
     PlatformBackHandler(
-        enabled = isBottomSheetExpanded || !isHome || hasActiveInlineSearch,
+        enabled = isBottomSheetExpanded || !isHome || hasActiveInlineSearch || BibleState.showSignInDialog || BibleState.showAccountDialog,
         onBack = handleBackNavigation,
     )
 
@@ -475,7 +504,14 @@ internal fun BibleHomeScreen(
                             .background(MaterialTheme.colors.background),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (BibleState.showReadingPlans) {
+                        if (BibleState.showSermonCompanion) {
+                            SermonCompanionScreen(
+                                startRecorderImmediately = BibleState.openSermonRecorderOnEntry,
+                                onBack = { BibleState.exitSermonCompanionToHome() },
+                                onOpenScripture = { ts -> BibleState.openSermonScripture(ts) },
+                                onRequestSignIn = { reason -> BibleState.openSignIn(reason) },
+                            )
+                        } else if (BibleState.showReadingPlans) {
                             ReadingPlansScreen(
                                 onBack = { BibleState.exitReadingPlansToHome() },
                                 onOpenReading = { context -> BibleState.openPlanReading(context) },
@@ -532,6 +568,24 @@ internal fun BibleHomeScreen(
                     }
                 }
 
+                if (BibleState.showSignInDialog) {
+                    SignInDialog(
+                        reasonMessage = BibleState.signInPromptReason,
+                        onDismissRequest = {
+                            BibleState.showSignInDialog = false
+                            BibleState.signInPromptReason = null
+                        },
+                    )
+                }
+
+                val signedInUser = AuthRepository.currentUser
+                if (BibleState.showAccountDialog && signedInUser != null) {
+                    AccountDialog(
+                        user = signedInUser,
+                        onDismissRequest = { BibleState.showAccountDialog = false },
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = showChapterPreview,
                     enter = EnterTransition.None,
@@ -568,6 +622,7 @@ internal fun BibleHomeContent(
     gridState: LazyGridState,
     interactive: Boolean = true,
     verseRepository: DailyVerseRepository = dailyVerseRepository,
+    isSundayOverride: Boolean? = null,
 ) {
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val fadeDistance = with(LocalDensity.current) { 48.dp.toPx() }
@@ -594,12 +649,42 @@ internal fun BibleHomeContent(
             header = { windowMetrics ->
                 val showShorts = CloudSessionManager.biblicalShortsEnabled
                 val showPlans = CloudSessionManager.readingPlansEnabled
+                val showSermons = CloudSessionManager.sermonCompanionEnabled
+                val showSundayBanner = showSermons &&
+                    CloudSessionManager.homeSundayBannerEnabled &&
+                    (isSundayOverride ?: isLocalSunday())
                 val plansLayout = CloudSessionManager.homePlansLayout
                 val useSideBySideTwinRow = (plansLayout == "adaptive" && windowMetrics.isWideHome)
                 val useLegacyTwinPlanRow = (plansLayout == "twin_cards" && showShorts && showPlans)
                 val hingeGap = windowMetrics.hingeSafeGap.coerceAtLeast(12.dp)
 
-                if (useLegacyTwinPlanRow) {
+                if (CloudSessionManager.homeBlendLayout == "blend_1") {
+                    Column {
+                        if (dailyVerse != null) {
+                            VerseOfTheDay(
+                                presentation = dailyVerse,
+                                version = version,
+                                onVerseClick = { dv -> openDailyVerseChapter(dv) },
+                            )
+                        }
+                        if (showSundayBanner) {
+                            SundayServiceCompanionBanner(
+                                onStartRecording = { BibleState.openSermonCompanion(startRecorder = true) },
+                            )
+                        }
+                        HomeBlendActionStrip(
+                            showPlans = showPlans,
+                            showWords = showShorts,
+                            showSermons = showSermons,
+                            onOpenPlans = { BibleState.openReadingPlans() },
+                            onOpenWords = {
+                                BibleState.resumeShortIdOnReturn = null
+                                BibleState.openBiblicalShorts()
+                            },
+                            onOpenSermons = { BibleState.openSermonCompanion(startRecorder = false) },
+                        )
+                    }
+                } else if (useLegacyTwinPlanRow) {
                     Column {
                         if (dailyVerse != null) {
                             VerseOfTheDay(

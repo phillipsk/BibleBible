@@ -1,6 +1,8 @@
 import SwiftUI
 import UIKit
 import UserNotifications
+import AuthenticationServices
+import CryptoKit
 import FirebaseCore
 import FirebaseMessaging
 import ComposeApp
@@ -28,6 +30,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
             fetchAndSyncFcmToken()
         }
         FoundationModelsBridge.register()
+        AppleSignInBridge.register()
 
         topicObserver = NotificationCenter.default.addObserver(
             forName: NSNotification.Name("BibleBiblePushTopicsChanged"),
@@ -152,5 +155,89 @@ extension Color {
         let green = Double((hex >> 8) & 0xFF) / 255.0
         let blue = Double(hex & 0xFF) / 255.0
         self.init(red: red, green: green, blue: blue)
+    }
+}
+
+final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private var currentNonce: String?
+    private var completion: ((String?, String?, String?) -> Void)?
+
+    func start(completion: @escaping (String?, String?, String?) -> Void) {
+        self.completion = completion
+        let nonce = Self.randomNonce()
+        self.currentNonce = nonce
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = Self.sha256(nonce)
+
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        controller.performRequests()
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let tokenData = credential.identityToken,
+              let idToken = String(data: tokenData, encoding: .utf8),
+              let nonce = currentNonce else {
+            completion?(nil, nil, "Unable to read Apple identity token.")
+            completion = nil
+            return
+        }
+        completion?(idToken, nonce, nil)
+        completion = nil
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        completion?(nil, nil, error.localizedDescription)
+        completion = nil
+    }
+
+    private static func sha256(_ input: String) -> String {
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func randomNonce(length: Int = 32) -> String {
+        let charset = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        var result = ""
+        var remaining = length
+        while remaining > 0 {
+            var randomByte: UInt8 = 0
+            let status = SecRandomCopyBytes(kSecRandomDefault, 1, &randomByte)
+            if status == errSecSuccess, Int(randomByte) < charset.count {
+                result.append(charset[Int(randomByte)])
+                remaining -= 1
+            } else if status != errSecSuccess {
+                result.append(charset[Int.random(in: 0..<charset.count)])
+                remaining -= 1
+            }
+        }
+        return result
+    }
+}
+
+enum AppleSignInBridge {
+    private static var activeCoordinator: AppleSignInCoordinator?
+
+    static func register() {
+        MainViewControllerKt.registerIosAppleSignInBridge { callback in
+            DispatchQueue.main.async {
+                let coordinator = AppleSignInCoordinator()
+                activeCoordinator = coordinator
+                coordinator.start { idToken, rawNonce, error in
+                    callback(idToken, rawNonce, error)
+                    activeCoordinator = nil
+                }
+            }
+        }
     }
 }

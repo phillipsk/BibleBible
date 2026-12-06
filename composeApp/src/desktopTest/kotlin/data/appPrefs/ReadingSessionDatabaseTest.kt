@@ -47,6 +47,8 @@ class ReadingSessionDatabaseTest {
                 driver.execute(null, "DROP TABLE BiblicalShortEngagement", 0)
                 driver.execute(null, "DROP TABLE ChapterFormatMeta", 0)
                 driver.execute(null, "DROP TABLE RandomBookDiscovery", 0)
+                driver.execute(null, "DROP TABLE SavedSermon", 0)
+                driver.execute(null, "DROP TABLE SermonScriptureTimestamp", 0)
                 driver.execute(null, "DROP TABLE BibleVerses", 0)
                 driver.execute(
                     null,
@@ -78,7 +80,7 @@ class ReadingSessionDatabaseTest {
                 database.bibleBibleDatabaseQueries.insertReadingHistory("2026-10-28 12:00:00", "19", "119")
             }
             openDesktopDatabase(path).use { driver ->
-                assertEquals(14L, BibleBibleDatabase.Schema.version)
+                assertEquals(15L, BibleBibleDatabase.Schema.version)
                 val database = BibleBibleDatabase(driver)
                 val migratedVerse = database.bibleBibleDatabaseQueries.selectVersesByBookId("19", "119", "kjv").executeAsOne()
                 assertEquals("Blessed are the undefiled", migratedVerse.t)
@@ -172,6 +174,36 @@ class ReadingSessionDatabaseTest {
                 database.bibleBibleDatabaseQueries.upsertRandomBookDiscovery("MRK", 1L, 1_800_000_001_000L)
                 assertEquals(1L, database.bibleBibleDatabaseQueries.selectRandomBookDiscoveryById("GEN").executeAsOne().open_count)
                 assertEquals(2, database.bibleBibleDatabaseQueries.selectAllRandomBookDiscovery().executeAsList().size)
+
+                // SavedSermon and SermonScriptureTimestamp persist local sermon notes and timestamps.
+                database.bibleBibleDatabaseQueries.upsertSavedSermon(
+                    id = "sermon-01",
+                    title = "Enduring Faith",
+                    created_at = 1_800_000_000_000L,
+                    local_original_path = "/local/sermon-01.m4a",
+                    local_recap_path = "/local/sermon-01-recap.mp3",
+                    local_voice_focus_path = "/local/sermon-01-vf.mp3",
+                    output_mode = "both",
+                    original_duration_sec = 2700L,
+                    spoken_duration_sec = 2100L,
+                    music_skipped_sec = 600L,
+                    summary = "Trust God through endurance.",
+                    key_takeaway = "Pray with patience today.",
+                    recap_script = "Patient endurance inherits the promise.",
+                )
+                database.bibleBibleDatabaseQueries.insertSermonScriptureTimestamp(
+                    id = "sermon-01:ts:0",
+                    sermon_id = "sermon-01",
+                    reference = "Hebrews 6:15",
+                    book_usfm = "HEB",
+                    chapter = 6L,
+                    verse_start = 15L,
+                    verse_end = 15L,
+                    timestamp_seconds = 1122L,
+                    context_snippet = "after he had patiently endured",
+                )
+                assertEquals("Enduring Faith", database.bibleBibleDatabaseQueries.selectSavedSermonById("sermon-01").executeAsOne().title)
+                assertEquals(1, database.bibleBibleDatabaseQueries.selectTimestampsBySermonId("sermon-01").executeAsList().size)
             }
         } finally {
             Files.deleteIfExists(path)

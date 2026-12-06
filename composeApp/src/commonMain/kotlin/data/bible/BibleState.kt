@@ -20,6 +20,7 @@ import data.notifications.ScriptureDeepLink
 import data.notifications.bookNumberForUsfm
 import data.notifications.usfmForBookNumber
 import data.plans.ActivePlanReadingContext
+import data.sermon.SermonScriptureTimestampDto
 import data.shorts.platformShortsPrefsBacking
 import email.kevinphillips.biblebible.BuildKonfig
 import email.kevinphillips.biblebible.db.SelectReadingHistory
@@ -82,6 +83,11 @@ internal object BibleState {
     var inlineSearchQuery by mutableStateOf("")
     var isInlineSearchFocused by mutableStateOf(false)
     var showReadingPlans by mutableStateOf(false)
+    var showSermonCompanion by mutableStateOf(false)
+    var openSermonRecorderOnEntry by mutableStateOf(false)
+    var showSignInDialog by mutableStateOf(false)
+    var signInPromptReason by mutableStateOf<String?>(null)
+    var showAccountDialog by mutableStateOf(false)
     var selectedShortsCategory by mutableStateOf("All")
     var autoDemoTourEnabled by mutableStateOf(false)
     var activePlanReading by mutableStateOf<ActivePlanReadingContext?>(null)
@@ -646,6 +652,7 @@ internal object BibleState {
 
     var returnToShortsOnBack by mutableStateOf(false)
     var returnToPlansOnBack by mutableStateOf(false)
+    var returnToSermonsOnBack by mutableStateOf(false)
     var resumeShortIdOnReturn by mutableStateOf<String?>(null)
 
     fun resolveBookData(
@@ -692,8 +699,71 @@ internal object BibleState {
         isInlineSearchFocused = false
         inlineSearchQuery = ""
         showBiblicalShorts = false
+        showSermonCompanion = false
         showReadingPlans = true
         AnalyticsTracker.track("reading_plans_opened", "reading_plans")
+    }
+
+    fun openSermonCompanion(startRecorder: Boolean = false) {
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showBiblicalShorts = false
+        showReadingPlans = false
+        openSermonRecorderOnEntry = startRecorder
+        showSermonCompanion = true
+        AnalyticsTracker.track(
+            "sermon_companion_opened",
+            "sermons",
+            mapOf("startRecorder" to startRecorder.toString()),
+        )
+    }
+
+    fun exitSermonCompanionToHome() {
+        showSermonCompanion = false
+        openSermonRecorderOnEntry = false
+        returnToSermonsOnBack = false
+        showHomePage = true
+        ReadingSession.goHome()
+    }
+
+    fun openSignIn(reason: String? = null) {
+        signInPromptReason = reason
+        showSignInDialog = true
+    }
+
+    fun closeSignIn() {
+        showSignInDialog = false
+        signInPromptReason = null
+    }
+
+    fun openSermonScripture(ts: SermonScriptureTimestampDto) {
+        val targetBook = resolveBookData(
+            bookId = ts.bookUsfm,
+            minChapters = ts.chapter,
+        )
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showReadingPlans = false
+        showBiblicalShorts = false
+        showSermonCompanion = false
+        openSermonRecorderOnEntry = false
+        returnToShortsOnBack = false
+        returnToPlansOnBack = false
+        returnToSermonsOnBack = true
+        activePlanReading = null
+        val safeChapter = ts.chapter.coerceAtLeast(1)
+        restoreReadingLocation(targetBook, safeChapter)
+        if (ts.verseStart >= 1) {
+            focusScriptureVerse(
+                bookId = targetBook.bookId,
+                chapter = safeChapter,
+                verseStart = ts.verseStart,
+                verseEnd = ts.verseEnd.coerceAtLeast(ts.verseStart),
+            )
+        }
+        AnalyticsTracker.trackBookSelected(targetBook.bookId, targetBook.name ?: targetBook.bookId, "sermon_timestamp")
     }
 
     fun exitReadingPlansToHome() {
@@ -752,6 +822,7 @@ internal object BibleState {
         AnalyticsTracker.track("home_top_bar_click", "navigation")
         returnToShortsOnBack = false
         returnToPlansOnBack = false
+        returnToSermonsOnBack = false
         resumeShortIdOnReturn = null
         activePlanReading = null
         activeReaderScrollProgress = 0f
@@ -759,6 +830,8 @@ internal object BibleState {
         isInlineSearchFocused = false
         inlineSearchQuery = ""
         showReadingPlans = false
+        showSermonCompanion = false
+        openSermonRecorderOnEntry = false
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -771,6 +844,7 @@ internal object BibleState {
         GeminiModel.cancelPendingSummary()
         returnToShortsOnBack = false
         returnToPlansOnBack = false
+        returnToSermonsOnBack = false
         resumeShortIdOnReturn = null
         activePlanReading = null
         activeReaderScrollProgress = 0f
@@ -778,6 +852,8 @@ internal object BibleState {
         isInlineSearchFocused = false
         inlineSearchQuery = ""
         showReadingPlans = false
+        showSermonCompanion = false
+        openSermonRecorderOnEntry = false
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -805,6 +881,15 @@ internal object BibleState {
             showReadingPlans = true
             ReadingSession.goHome()
             AnalyticsTracker.track("reader_back_to_plans", "reading_plans")
+        } else if (returnToSermonsOnBack) {
+            returnToSermonsOnBack = false
+            clearHighlightedVerse()
+            clearPendingTargetVerse()
+            showHomePage = true
+            openSermonRecorderOnEntry = false
+            showSermonCompanion = true
+            ReadingSession.goHome()
+            AnalyticsTracker.track("reader_back_to_sermons", "sermons")
         } else {
             onHomeClick()
         }

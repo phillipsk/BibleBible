@@ -143,7 +143,7 @@ val generateProtectedEndpoints = tasks.register("generateProtectedEndpoints") {
     val gatewayInput = cloudGatewayUrl
     val outputDir = protectedEndpointsDir
     inputs.property("gatewayUrl", gatewayInput)
-    inputs.property("schemaVersion", 5)
+    inputs.property("schemaVersion", 6)
     outputs.dir(outputDir)
     doLast {
         val outFile = outputDir.get()
@@ -178,6 +178,11 @@ val generateProtectedEndpoints = tasks.register("generateProtectedEndpoints") {
             "pushUnregisterPath" to "/v1/notifications/unregister",
             "searchPath" to "/v1/search",
             "plansPath" to "/v1/plans",
+            "authSessionPath" to "/v1/auth/session",
+            "meProfilePath" to "/v1/me",
+            "meSyncPath" to "/v1/me/sync",
+            "sermonQuotaPath" to "/v1/sermons/quota",
+            "sermonProcessPath" to "/v1/sermons/process",
             "headerClientPlatform" to "X-Client-Platform",
             "headerClientDeviceId" to "X-Client-Device-Id",
             "headerClientIntegrity" to "X-Client-Integrity",
