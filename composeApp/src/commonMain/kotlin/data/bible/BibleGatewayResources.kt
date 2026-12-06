@@ -41,6 +41,19 @@ internal suspend fun HttpClient.getVerseOfTheDay(
     block()
 }
 
+internal suspend fun HttpClient.getChapterAudio(
+    bookId: Int,
+    chapterId: Int,
+    versionId: String = BibleState.selectedVersion.lowercase(),
+    block: HttpRequestBuilder.() -> Unit = {},
+): HttpResponse = get {
+    url(path = ProtectedEndpoints.chapterAudioPath())
+    parameter("bookId", bookId)
+    parameter("chapterId", chapterId)
+    parameter("versionId", versionId)
+    block()
+}
+
 internal suspend fun HttpClient.getBiblicalShorts(
     category: String? = null,
     limit: Int? = null,

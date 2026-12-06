@@ -323,6 +323,9 @@ internal object CloudSessionManager {
             applyRuntimeConfig(config)
             startupConfigCache = config
             startupConfigFetched = true
+            if (config.supportedVersions.isNotEmpty()) {
+                runCatching { data.bible.purgeRetiredLicensedVersions(config.supportedVersions) }
+            }
             if (config.attestationRequired && sessionToken.isBlank()) {
                 refreshSessionToken(client)
             }

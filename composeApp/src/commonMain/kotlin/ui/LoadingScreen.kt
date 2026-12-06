@@ -52,7 +52,7 @@ import kotlinx.coroutines.isActive
  * Android developer options set animator_duration_scale = 0.
  */
 @Composable
-private fun GoldSpinningProgressIndicator(
+internal fun GoldSpinningProgressIndicator(
     modifier: Modifier = Modifier,
     color: Color = Color(0xFFFBD38D),
     trackColor: Color = Color(0x28FBD38D),

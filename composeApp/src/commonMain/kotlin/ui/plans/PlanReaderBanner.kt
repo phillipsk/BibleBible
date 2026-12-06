@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.ai.OnDeviceAiAssistant
+import data.bible.BibleState
 import data.config.CloudSessionManager
 import data.plans.ActivePlanReadingContext
 import data.plans.ReadingPlanRepository
@@ -192,8 +193,9 @@ internal fun PlanReaderReflectionCard(
     var reflectionText by remember(context.reading.id) { mutableStateOf(context.reflectionPrompt) }
     var reflectionSource by remember(context.reading.id) { mutableStateOf("Curated Reflection") }
 
-    LaunchedEffect(context.reading.id, chapterExcerpt, CloudSessionManager.onDeviceAiEnabled) {
-        if (CloudSessionManager.onDeviceAiEnabled && chapterExcerpt.isNotBlank() && OnDeviceAiAssistant.isAvailable()) {
+    LaunchedEffect(context.reading.id, chapterExcerpt, CloudSessionManager.onDeviceAiEnabled, BibleState.selectedVersion) {
+        val aiTextAllowed = BibleState.isActiveVersionAiTextAllowed()
+        if (CloudSessionManager.onDeviceAiEnabled && aiTextAllowed && chapterExcerpt.isNotBlank() && OnDeviceAiAssistant.isAvailable()) {
             val generated = OnDeviceAiAssistant.generateGroundedReflection(
                 reference = context.reading.label,
                 chapterExcerpt = chapterExcerpt,

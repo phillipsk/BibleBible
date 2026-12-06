@@ -11,6 +11,7 @@ import data.appPrefs.ObserveReadingSessionLifecycle
 import data.appPrefs.ReadingSession
 import data.appPrefs.getUserPreferences
 import data.bible.BibleState
+import data.bible.checkDatabaseRetention
 import data.bible.checkDatabaseSize
 import data.bible.cleanReadingHistory
 import data.bible.dailyVerseRepository
@@ -58,7 +59,10 @@ fun App(modifier: Modifier = Modifier) {
             }
             launch {
                 supervisorScope {
-                    async { runCatching { checkDatabaseSize() } }
+                    async {
+                        runCatching { checkDatabaseRetention() }
+                        runCatching { checkDatabaseSize() }
+                    }
                     async { runCatching { cleanReadingHistory() } }
                     async { ReadingPlanRepository.loadLocalState() }
                     async {

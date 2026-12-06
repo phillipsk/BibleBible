@@ -68,6 +68,7 @@ import data.appPrefs.ReadingSession
 import data.appPrefs.canonicalBookKey
 import data.bible.BibleChapterUIState
 import data.bible.BibleState
+import data.bible.BibleVersion
 import data.bible.BookData
 import data.bible.currentTimeMillis
 import data.bible.fetchBibleChapter
@@ -78,8 +79,16 @@ import data.notifications.usfmForBookNumber
 import data.plans.ReadingPlanRepository
 import email.kevinphillips.biblebible.isDesktopPlatform
 import kotlinx.coroutines.launch
+import ui.audio.ChapterAudioMiniBar
 import ui.plans.PlanReaderCompletionBar
 import ui.plans.PlanReaderTopStrip
+
+internal fun shouldShowChapterAudioBar(
+    version: BibleVersion?,
+    showAISummary: Boolean,
+    sameBook: Boolean,
+    hasChapterText: Boolean,
+): Boolean = version?.hasAudio == true && !showAISummary && sameBook && hasChapterText
 
 internal fun resolveReaderPageMode(
     showAISummary: Boolean,
@@ -304,6 +313,16 @@ internal fun BibleScripturesPager(
                 Divider(
                     color = Color(0x33FFFFFF),
                     thickness = 1.dp,
+                )
+            }
+
+            val activeVersionMeta = BibleState.versionMetadata(bibleVersion)
+            val settledChapterNumber = (pagerState.settledPage + 1).coerceAtLeast(1)
+            if (activeVersionMeta != null && shouldShowChapterAudioBar(activeVersionMeta, showAISummary, sameBook, chapters.text != null)) {
+                ChapterAudioMiniBar(
+                    bookId = bookId.toString(),
+                    chapter = settledChapterNumber,
+                    version = activeVersionMeta,
                 )
             }
 

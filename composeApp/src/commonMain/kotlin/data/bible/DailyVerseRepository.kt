@@ -19,10 +19,17 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
-internal val supportedTranslations = setOf("KJV", "BSB", "WEB", "BBE", "RV1909", "SVD")
+internal val supportedTranslations = setOf("NIV", "NKJV", "BSB", "KJV", "BBE", "RV1909", "SVD")
 
-internal fun normalizedTranslation(value: String?): String =
-    value?.trim()?.uppercase()?.takeIf { it in supportedTranslations } ?: "KJV"
+internal fun normalizedTranslation(value: String?): String {
+    val candidate = value?.trim()?.uppercase().orEmpty()
+    if (candidate.isEmpty()) return "KJV"
+    val dynamic = BibleState.bibleVersions.data
+        .mapNotNull { it.abbreviation?.trim()?.uppercase()?.takeIf { abbr -> abbr.isNotEmpty() } }
+        .toSet()
+    val allowed = if (dynamic.isNotEmpty()) dynamic else supportedTranslations
+    return if (candidate in allowed) candidate else "KJV"
+}
 
 @Serializable
 internal data class DailyVerseData(

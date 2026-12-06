@@ -15,12 +15,29 @@ internal data class BibleVersion(
     @SerialName("abbreviation") val abbreviation: String? = null,
     @SerialName("version") val version: String? = null,
     @SerialName("language") val language: String? = null,
+    @SerialName("provider") val provider: String? = null,
+    @SerialName("hasAudio") val hasAudio: Boolean = false,
+    @SerialName("audioNarrator") val audioNarrator: String? = null,
+    @SerialName("isLicensed") val isLicensed: Boolean = false,
+    @SerialName("aiTextAllowed") val aiTextAllowed: Boolean = true,
+    @SerialName("cachePolicy") val cachePolicy: String? = null,
+    @SerialName("cacheTtlDays") val cacheTtlDays: Int? = null,
+    @SerialName("copyright") val copyright: String? = null,
+    @SerialName("attributionUrl") val attributionUrl: String? = null,
+    @SerialName("attributionLabel") val attributionLabel: String? = null,
+    @SerialName("requiresStarterLink") val requiresStarterLink: Boolean = false,
 ) {
+    val shortChipLabel: String
+        get() = abbreviation?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "KJV"
+
     val uiAbbreviation = when (abbreviation) {
-        "KJV" -> "KJV"
+        "NIV" -> "NIV"
+        "NKJV" -> "NKJV"
+        "NLT" -> "NLT"
         "BSB" -> "BSB"
-        "WEB" -> "WEB"
+        "KJV" -> "KJV"
         "BBE" -> "BBE"
+        "WEB" -> "WEB"
         "RV1909" -> "Spanish: RV1909"
         "SVD" -> "Arabic: SVD"
         else -> abbreviation ?: "KJV"
@@ -71,6 +88,21 @@ internal data class BibleChapter(
     @SerialName("t") val t: String? = null,
     @SerialName("p") val p: Boolean = false,
     @SerialName("r") val r: List<List<Int>> = emptyList(),
+    @SerialName("f") val f: List<String> = emptyList(),
+)
+
+@Serializable
+internal data class ChapterAudioResponse(
+    @SerialName("version") val version: String = "",
+    @SerialName("bookId") val bookId: Int = 0,
+    @SerialName("chapter") val chapter: Int = 0,
+    @SerialName("audioUrl") val audioUrl: String = "",
+    @SerialName("expiresAt") val expiresAt: Long? = null,
+    @SerialName("narrator") val narrator: String? = null,
+    @SerialName("copyright") val copyright: String? = null,
+    @SerialName("attributionUrl") val attributionUrl: String? = null,
+    @SerialName("attributionLabel") val attributionLabel: String? = null,
+    @SerialName("requiresStarterLink") val requiresStarterLink: Boolean = false,
 )
 
 @Serializable

@@ -47,6 +47,30 @@ class ReadingSessionDatabaseTest {
                 driver.execute(null, "DROP TABLE BiblicalShortEngagement", 0)
                 driver.execute(null, "DROP TABLE ChapterFormatMeta", 0)
                 driver.execute(null, "DROP TABLE RandomBookDiscovery", 0)
+                driver.execute(null, "DROP TABLE BibleVerses", 0)
+                driver.execute(
+                    null,
+                    """
+                    CREATE TABLE BibleVerses (
+                        uuid TEXT PRIMARY KEY,
+                        id TEXT,
+                        b TEXT,
+                        c TEXT,
+                        v TEXT,
+                        t TEXT,
+                        version TEXT,
+                        chapterCount INTEGER,
+                        created_at TEXT,
+                        updated_at TEXT
+                    )
+                    """.trimIndent(),
+                    0,
+                )
+                driver.execute(
+                    null,
+                    "INSERT INTO BibleVerses (uuid, id, b, c, v, t, version, chapterCount, created_at, updated_at) VALUES ('19119001-kjv', '19119001', '19', '119', '1', 'Blessed are the undefiled', 'kjv', 150, '2026-10-28', '2026-10-28')",
+                    0,
+                )
                 driver.execute(null, "PRAGMA user_version = 6", 0)
                 val database = BibleBibleDatabase(driver)
                 database.bibleBibleDatabaseQueries.insertUserPrefs()
@@ -54,8 +78,11 @@ class ReadingSessionDatabaseTest {
                 database.bibleBibleDatabaseQueries.insertReadingHistory("2026-10-28 12:00:00", "19", "119")
             }
             openDesktopDatabase(path).use { driver ->
-                assertEquals(13L, BibleBibleDatabase.Schema.version)
+                assertEquals(14L, BibleBibleDatabase.Schema.version)
                 val database = BibleBibleDatabase(driver)
+                val migratedVerse = database.bibleBibleDatabaseQueries.selectVersesByBookId("19", "119", "kjv").executeAsOne()
+                assertEquals("Blessed are the undefiled", migratedVerse.t)
+                assertNull(migratedVerse.expires_at)
                 val preferences = database.bibleBibleDatabaseQueries.selectUserPrefs().executeAsOne()
                 assertEquals(30.0, preferences.fontSize)
                 assertEquals("SVD", preferences.bibleVersion)
@@ -102,6 +129,7 @@ class ReadingSessionDatabaseTest {
                     chapterCount = 21L,
                     created_at = "2026-11-25 07:00:00",
                     updated_at = "2026-11-25 07:00:00",
+                    expires_at = null,
                 )
                 database.bibleBibleDatabaseQueries.insertVerse(
                     uuid = "43003016-kjv",
@@ -114,6 +142,7 @@ class ReadingSessionDatabaseTest {
                     chapterCount = 21L,
                     created_at = "2026-11-25 07:00:00",
                     updated_at = "2026-11-25 07:05:00",
+                    expires_at = null,
                 )
                 assertEquals(
                     "For God so loved the world (updated)",

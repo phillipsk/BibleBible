@@ -31,14 +31,28 @@ class CloudConfigRepositoryTest {
     }
 
     @Test
-    fun bundledLeanVersionsMatchSelectedSixTranslations() {
+    fun bundledVersionsMatchOrderedSevenTranslationsAndMetadata() {
         val versions = Json.decodeFromString<List<BibleVersion>>(BUNDLED_BIBLE_VERSIONS_JSON)
         assertEquals(
-            listOf("KJV", "BSB", "WEB", "BBE", "RV1909", "SVD"),
+            listOf("NIV", "NKJV", "BSB", "KJV", "BBE", "RV1909", "SVD"),
             versions.map { it.abbreviation }
         )
-        assertEquals("BSB", versions.first { it.abbreviation == "BSB" }.uiAbbreviation)
-        assertEquals("WEB", versions.first { it.abbreviation == "WEB" }.uiAbbreviation)
+        val niv = versions.first { it.abbreviation == "NIV" }
+        val nkjv = versions.first { it.abbreviation == "NKJV" }
+        val bsb = versions.first { it.abbreviation == "BSB" }
+        val kjv = versions.first { it.abbreviation == "KJV" }
+        assertEquals("NIV", niv.uiAbbreviation)
+        assertTrue(niv.hasAudio)
+        assertFalse(niv.aiTextAllowed)
+        assertTrue(niv.requiresStarterLink)
+        assertEquals("NKJV", nkjv.uiAbbreviation)
+        assertFalse(nkjv.hasAudio)
+        assertFalse(nkjv.aiTextAllowed)
+        assertTrue(nkjv.requiresStarterLink)
+        assertEquals("BSB", bsb.uiAbbreviation)
+        assertTrue(bsb.hasAudio)
+        assertTrue(bsb.aiTextAllowed)
+        assertTrue(kjv.aiTextAllowed)
         assertEquals("BBE", versions.first { it.abbreviation == "BBE" }.uiAbbreviation)
         assertEquals("Spanish: RV1909", versions.first { it.abbreviation == "RV1909" }.uiAbbreviation)
         assertEquals("Arabic: SVD", versions.first { it.abbreviation == "SVD" }.uiAbbreviation)
@@ -76,7 +90,7 @@ class CloudConfigRepositoryTest {
             assertEquals("short-lived-jwt-token-123", CloudSessionManager.sessionToken)
             assertEquals("gemini-3.5-flash", CloudSessionManager.geminiModel)
             assertTrue(CloudSessionManager.aiSummariesEnabled)
-            assertEquals(6, BibleState.bibleVersions.data.size)
+            assertEquals(7, BibleState.bibleVersions.data.size)
             assertFalse(loaded.toString().contains("short-lived-jwt-token-123"))
         } finally {
             client.close()

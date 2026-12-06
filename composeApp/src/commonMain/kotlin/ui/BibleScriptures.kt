@@ -1,16 +1,22 @@
 package ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +60,7 @@ import data.notifications.findVerseCharacterRange
 import data.plans.ReadingPlanRepository
 import email.kevinphillips.biblebible.isDesktopPlatform
 import org.jetbrains.compose.resources.Font
+import ui.configs.VersionAttributionFooter
 import ui.plans.PlanReaderReflectionCard
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -539,6 +546,82 @@ internal fun BibleScriptures(
                 PlanReaderReflectionCard(
                     context = activePlanContext,
                     chapterExcerpt = chapters.text.orEmpty().take(1200),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = windowMetrics.maxReadingWidth),
+                )
+            }
+            val footnotes = remember(chapters.verses) {
+                chapters.verses.flatMap { v ->
+                    v.f.mapNotNull { note ->
+                        note.trim().takeIf(String::isNotEmpty)?.let { v.v.orEmpty() to it }
+                    }
+                }
+            }
+            if (footnotes.isNotEmpty()) {
+                var footnotesExpanded by remember(chapters.bookId, chapters.chapterId, activeVersion) {
+                    mutableStateOf(false)
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0x14FFFFFF),
+                    border = BorderStroke(1.dp, Color(0x28FBD38D)),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = windowMetrics.maxReadingWidth)
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { footnotesExpanded = !footnotesExpanded }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("chapter_footnotes_toggle"),
+                        ) {
+                            Text(
+                                text = "Chapter Notes (${footnotes.size})",
+                                color = Color(0xFFFBD38D),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = if (footnotesExpanded) "Hide" else "Show",
+                                color = Color(0xB3FFFFFF),
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (footnotesExpanded) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                                    .testTag("chapter_footnotes_list"),
+                            ) {
+                                footnotes.forEach { (verseNum, noteText) ->
+                                    val prefix = if (verseNum.isNotBlank()) "v$verseNum: " else ""
+                                    Text(
+                                        text = "$prefix$noteText",
+                                        color = Color(0xD9F1F5F9),
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val activeVersionMeta = BibleState.versionMetadata(activeVersion)
+            if (chapters.text != null && activeVersionMeta != null) {
+                VersionAttributionFooter(
+                    version = activeVersionMeta,
+                    testTagPrefix = "chapter",
+                    compact = false,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .widthIn(max = windowMetrics.maxReadingWidth),

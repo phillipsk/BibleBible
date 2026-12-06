@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS BibleVerses (
     version TEXT,
     chapterCount INTEGER,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    expires_at INTEGER
 );
 
 insertVerse:
@@ -22,11 +23,21 @@ INSERT OR REPLACE INTO BibleVerses (
                 version,
                 chapterCount,
                 created_at,
-                updated_at
-            ) VALUES (?,?,?,?,?,?,?,?, ?, ?);
+                updated_at,
+                expires_at
+            ) VALUES (?,?,?,?,?,?,?,?, ?, ?, ?);
 
 cleanBibleVerses:
-DELETE FROM BibleVerses WHERE created_at < date('now', '-60 days');
+DELETE FROM BibleVerses WHERE expires_at IS NULL AND created_at < date('now', '-60 days');
+
+cleanExpiredBibleVerses:
+DELETE FROM BibleVerses WHERE expires_at IS NOT NULL AND expires_at < ?;
+
+deleteVersesByVersion:
+DELETE FROM BibleVerses WHERE LOWER(version) = LOWER(?);
+
+deleteChapterVerses:
+DELETE FROM BibleVerses WHERE b = ? AND c = ? AND LOWER(version) = LOWER(?);
 
 selectVersesById:
 SELECT BibleVerses.*
@@ -42,15 +53,30 @@ FROM BibleVerses WHERE b = ? AND c = ? AND version = ?;
 CREATE INDEX idx_id_bibleId ON BibleVerses(id, version);
 CREATE INDEX IF NOT EXISTS idx_verses_bcv ON BibleVerses(b, c, version);
 CREATE INDEX IF NOT EXISTS idx_verses_updated_at ON BibleVerses(updated_at);
+CREATE INDEX IF NOT EXISTS idx_verses_expires_at ON BibleVerses(expires_at);
 
 countVerses:
 SELECT COUNT(*) FROM BibleVerses;
+
+countVersesByVersion:
+SELECT COUNT(*) FROM BibleVerses WHERE LOWER(version) = LOWER(?);
+
+selectDistinctCachedVersions:
+SELECT DISTINCT LOWER(version) FROM BibleVerses WHERE version IS NOT NULL;
 
 removeExcessVerses:
 DELETE FROM BibleVerses WHERE uuid IN (
     SELECT uuid FROM BibleVerses ORDER BY updated_at ASC LIMIT (
         SELECT COUNT(*) - ? FROM BibleVerses
     )
+);
+
+removeExcessVersesForVersion:
+DELETE FROM BibleVerses WHERE uuid IN (
+    SELECT uuid FROM BibleVerses
+    WHERE LOWER(version) = LOWER(?)
+    ORDER BY updated_at ASC
+    LIMIT MAX(0, (SELECT COUNT(*) FROM BibleVerses WHERE LOWER(version) = LOWER(?)) - ?)
 );
 
 countVersesByBookId:

@@ -1,10 +1,10 @@
 # ADR 0005: Licensed Bible Versions, Zero-Login Abuse Protection, and Streamlined Lineup
 
-- **Status**: Accepted (Release 3.2)
-- **Date**: 2026-11-29
+- **Status**: Implemented (Release 3.2)
+- **Date**: 2026-12-06
 
 ## Context
-BibleBible is expanding from public-domain translations to mainstream licensed editions (`NIV` text, `NKJV` text, and `NIV` *The Listener's Bible* audio) via API.Bible (`https://rest.api.bible`), operating on the `$0/month` non-commercial Starter tier (up to 3 licensed selections, 5,000 upstream calls/month, 1,000 to 5,000 MAU tier) with optional future promotion to Pro (e.g., `20OFF_3MONS` for `NLT` and 150,000 calls/month).
+BibleBible is expanding from public-domain translations to mainstream licensed editions (`NIV` text, `NKJV` text, and `NIV` *The Listener's Bible* audio) via API.Bible (`https://rest.api.bible`), operating on the `$0/month` non-commercial Starter tier (up to 3 licensed selections, 5,000 upstream calls/month, 1,000 to 5,000 MAU tier) with optional future promotion to Pro (e.g., `20OFF_3MONS` for `NLT` and 150,000 calls/month), while keeping `BSB` text and direct CC0 audio alongside `KJV`, `BBE`, `RV1909`, and `SVD`.
 
 Moving to metered, copyrighted Scripture introduces four engineering requirements:
 1. Keep third-party credentials completely out of client binaries.
@@ -19,17 +19,17 @@ Moving to metered, copyrighted Scripture introduces four engineering requirement
    - Keep Scripture reading completely sign-in-free (user accounts remain strictly optional).
    - Enforce `requireTokenForBible = true` on licensed Bible endpoints in Cloud Run so every client must hold a short-lived HMAC-SHA256 `sessionToken` obtained via `GET /v1/config` or `POST /v1/auth/token`, backed by Apple App Attest / Google Play Integrity (`attestationService.js`).
    - Layer three additional server-side controls: shared Cloud Run caching with in-flight request deduplication (so thousands of readers share one upstream call per TTL window), a hard monthly/daily upstream circuit breaker (e.g., `< 4,500` calls/month on Starter), and per-device (`X-Client-Device-Id`) + per-IP rate limits on uncached fetches.
-3. **Streamlined Version Lineup & Ordering:**
-   - Remove `BSB`, `WEB`, and `BBE` to keep the version picker focused and uncluttered.
-   - Default ordered lineup: `NIV` (text + *The Listener's Bible* audio), `NKJV` (text), `KJV` (public-domain text), with `RV1909` (Spanish) and `SVD` (Arabic) always pinned last in scrollable version lists.
+3. **Curated 7-Version Lineup & Ordering:**
+   - Retire `WEB` into `LEGACY_COMPAT_VERSIONS` on the backend while retaining `BSB` (text + CC0 human audio) and `BBE`.
+   - Ordered lineup: `NIV` (text + *The Listener's Bible* audio), `NKJV` (text), `BSB` (text + Barry Hays CC0 audio), `KJV`, `BBE`, with `RV1909` (Spanish) and `SVD` (Arabic) always pinned last in scrollable version lists.
 4. **Dynamic Version Registry & Pro/Starter Downgrade Fallback:**
    - Serve active versions dynamically from Cloud Run (`GET /v1/config` / `GET /GetVersions`, controlled by `API_BIBLE_ENABLED_VERSIONS`) rather than hardcoding licensed versions solely in client bundles.
-   - If the app trials a Pro tier (such as `20OFF_3MONS` to add `NLT`) and later downgrades back to Starter, updating the server env var automatically removes retired versions from `/GetVersions` and triggers client cache purge within 72 hours with zero app store resubmission.
-5. **Tiered Cache, Audio, and AI Compliance Guardrails:**
-   - Replace the global 60-day SQLite eviction with per-version `VersionCachePolicy`: `PUBLIC_DOMAIN_OFFLINE` (`KJV`, `RV1909`, `SVD`, up to `250,000` verses, no expiration) and `LICENSED_API_BIBLE` (14-day soft refresh, 30-day hard purge via `expires_at`, bounded storage).
-   - Fetch licensed text with `include-notes=true` so footnotes remain accessible, and render publisher copyright notices plus a clickable `https://api.bible` citation link on Starter.
-   - Isolate AI features from copyrighted Scripture: `geminiGateway.js` uses canonical `{ book, chapter, version }` prompts without Scripture text, and `OnDeviceAiAssistant.generateGroundedReflection` uses canonical reference metadata or public-domain grounding when a licensed version is active.
-   - Stream official licensed audio (`NIV` *The Listener's Bible*, non-downloadable) and restrict any lazy AI TTS audio strictly to Public Domain translations (`KJV`), never converting copyrighted text (`NKJV`, `NIV`) into audio.
+   - If the app trials a Pro tier (such as `20OFF_3MONS` to add `NLT`) and later downgrades back to Starter, updating the server env var automatically removes retired versions from `/GetVersions` and triggers immediate SQLite + memory cache purge on app startup with zero app store resubmission.
+5. **Tiered Cache, Direct Streaming Audio, and AI Compliance Guardrails:**
+   - Replace the global 60-day SQLite eviction with per-version `VersionCachePolicy` (`PUBLIC_DOMAIN_OFFLINE`: up to `250,000` verses, no expiration; `LICENSED_API_BIBLE`: 14-day soft refresh, 30-day hard purge via `expires_at` column in SQLDelight `13.sqm`, `450`-verse LRU cap per licensed version; `ESV_STRICT_MEMORY`: memory-only).
+   - Fetch licensed text with `include-notes=true` so footnotes remain accessible in an expandable chapter notes card, and render publisher copyright notices plus a clickable `https://api.bible` citation link in both the reader footer and bottom settings drawer.
+   - Isolate AI features from copyrighted Scripture: `geminiGateway.js` uses canonical `{ book, chapter, version }` prompts (canonical cache key for non-`aiTextAllowed` translations) without Scripture text, and `OnDeviceAiAssistant.generateGroundedReflection` skips when `BibleState.isActiveVersionAiTextAllowed()` is `false`.
+   - Stream official direct audio (`NIV` *The Listener's Bible* via `/v1/bible/audio` and `BSB` CC0 human audio via ExoPlayer / AVPlayer) lazily on Play tap without converting copyrighted text (`NKJV`, `NIV`) via TTS.
 
 ## Rejected Alternatives
 - **Mandatory user sign-in to read Scripture:** Rejected because login walls create high drop-off on first launch when App Attest / Play Integrity + session tokens + shared server caching already block automated abuse.
@@ -40,4 +40,4 @@ Moving to metered, copyrighted Scripture introduces four engineering requirement
 ## Consequences
 - Readers enjoy mainstream translations (`NIV`, `NKJV`) and official `NIV` audio with zero login friction, while unauthenticated scripts and scrapers are blocked at the Cloud Run gateway.
 - Cloud Run shared caching stretches API.Bible's 5,000 calls/month Starter allowance cleanly across 1,000 to 5,000 MAU.
-- Future coding agents have an explicit contract in `docs/adr/` preventing accidental regressions (such as disabling `requireTokenForBible`, re-adding `BSB`/`WEB`/`BBE`, or wiring TTS onto `NKJV`).
+- Future coding agents have an explicit contract in `docs/adr/` preventing accidental regressions (such as disabling `requireTokenForBible`, omitting required attributions/footnotes, or wiring TTS onto `NKJV`).

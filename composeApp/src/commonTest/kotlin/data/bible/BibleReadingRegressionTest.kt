@@ -38,9 +38,9 @@ class BibleReadingRegressionTest {
     }
 
     @Test
-    fun bundledVersionsContainLeanSixPublicDomainTranslations() {
+    fun bundledVersionsContainOrderedSevenTranslations() {
         val versions = Json.decodeFromString<List<BibleVersion>>(BUNDLED_BIBLE_VERSIONS_JSON)
-        assertEquals(listOf("KJV", "BSB", "WEB", "BBE", "RV1909", "SVD"), versions.map { it.abbreviation })
+        assertEquals(listOf("NIV", "NKJV", "BSB", "KJV", "BBE", "RV1909", "SVD"), versions.map { it.abbreviation })
     }
 
     @Test
@@ -71,6 +71,12 @@ class BibleReadingRegressionTest {
 
         BibleState.updateSelectedVersion("UNKNOWN_LEGACY")
         assertEquals("KJV", BibleState.selectedVersion)
+
+        BibleState.updateSelectedVersion("WEB")
+        assertEquals("KJV", BibleState.selectedVersion)
+
+        BibleState.updateSelectedVersion("NIV")
+        assertEquals("NIV", BibleState.selectedVersion)
     }
 
     @Test

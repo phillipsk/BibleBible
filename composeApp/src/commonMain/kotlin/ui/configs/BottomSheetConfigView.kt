@@ -126,6 +126,12 @@ internal fun BottomSheetConfigView(
                 bottomSheetState = bottomSheetState,
                 onInteraction = { interactionNonce++ },
             )
+            VersionAttributionFooter(
+                version = BibleState.versionMetadata(BibleState.selectedVersion),
+                testTagPrefix = "bottom_sheet",
+                compact = true,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
         FontSizeSlider(
             bottomSheetState = bottomSheetState,

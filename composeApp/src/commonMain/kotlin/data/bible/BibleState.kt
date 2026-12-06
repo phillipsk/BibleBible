@@ -442,6 +442,27 @@ internal object BibleState {
 
     fun updateBibleVersions(newVersions: BibleVersions) {
         bibleVersions = BibleVersions(data = newVersions.data)
+        if (newVersions.data.isNotEmpty() && _selectedVersion.value.isNotEmpty()) {
+            val stillValid = newVersions.data.any {
+                it.abbreviation.equals(_selectedVersion.value, ignoreCase = true)
+            }
+            if (!stillValid) {
+                _selectedVersion.value = normalizedTranslation(_selectedVersion.value)
+            }
+        }
+    }
+
+    fun versionMetadata(versionAbbr: String = selectedVersion): BibleVersion? =
+        bibleVersions.data.firstOrNull {
+            it.abbreviation.equals(versionAbbr, ignoreCase = true)
+        }
+
+    fun activeVersionMetadata(): BibleVersion? = versionMetadata(selectedVersion)
+
+    fun isActiveVersionAiTextAllowed(versionAbbr: String = selectedVersion): Boolean {
+        val meta = versionMetadata(versionAbbr)
+        if (meta != null) return meta.aiTextAllowed
+        return versionAbbr.trim().uppercase() !in setOf("NIV", "NKJV", "NLT", "ESV")
     }
 
     private var _selectedVersion: MutableState<String> = mutableStateOf("")
