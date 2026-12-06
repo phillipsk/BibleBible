@@ -17,16 +17,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import data.appPrefs.ReadingSession
 import data.bible.BibleBooksResponse
 import data.bible.BibleChapter
 import data.bible.BibleChapterUIState
@@ -740,6 +744,408 @@ class ReaderPolishAndDeepLinkUiTest {
         mainClock.advanceTimeBy(1_500)
         waitForIdle()
         assertEquals(listOf(Triple("JHN", 3, "KJV")), prefetched)
+    }
+
+    private fun build2CorinthiansChapter(
+        version: String,
+        verseTextBuilder: (Int) -> String,
+    ): BibleChapterUIState {
+        val verses = (1..24).map { v ->
+            val body = verseTextBuilder(v)
+            BibleChapter(
+                id = v.toString(),
+                b = "47",
+                c = "1",
+                v = v.toString(),
+                t = body,
+            )
+        }
+        return BibleChapterUIState(
+            bookId = 47,
+            chapterId = 1,
+            chapterList = (1L..13L).toList(),
+            version = version,
+            text = verses.joinToString(" ") { "[${it.v}] ${it.t}" },
+            verses = verses,
+        )
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.measureVerseScreenMidY(verseNumber: Int): Float {
+        val textNode = onNodeWithTag("ScriptureText").fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        textNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.first()
+        val raw = layout.layoutInput.text.text
+        val verseRanges = extractVerseRangesFromRawText(raw, "KJV")
+        val range = verseRanges[verseNumber] ?: run {
+            val marker = "${verseNumber}\u00A0"
+            val idx = raw.indexOf(marker)
+            assertTrue(idx >= 0, "Verse $verseNumber not found in rendered text")
+            val nextIdx = raw.indexOf("${verseNumber + 1}\u00A0", startIndex = idx + marker.length)
+                .takeIf { it >= 0 } ?: raw.length
+            idx until nextIdx
+        }
+        val maxIdx = (raw.length - 1).coerceAtLeast(0)
+        val startLine = layout.getLineForOffset(range.first.coerceIn(0, maxIdx))
+        val endLine = layout.getLineForOffset(range.last.coerceIn(0, maxIdx))
+        return textNode.positionInRoot.y + (layout.getLineTop(startLine) + layout.getLineBottom(endLine)) / 2f
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.readerCenterY(): Float {
+        val bounds = onNodeWithTag("ScriptureReader").fetchSemanticsNode().boundsInRoot
+        return (bounds.top + bounds.bottom) / 2f
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.scrollVerseToViewportCenter(verseNumber: Int) {
+        repeat(4) {
+            val delta = measureVerseScreenMidY(verseNumber) - readerCenterY()
+            if (abs(delta) <= 18f) return
+            onNodeWithTag("ScriptureReader").performTouchInput {
+                down(center)
+                moveBy(Offset(0f, if (delta > 0) -24f else 24f))
+                moveBy(Offset(0f, -delta))
+                advanceEventTime(300)
+                up()
+            }
+            mainClock.advanceTimeBy(100)
+            waitForIdle()
+        }
+        val finalDelta = abs(measureVerseScreenMidY(verseNumber) - readerCenterY())
+        assertTrue(finalDelta <= 35f, "Failed to center verse $verseNumber before test action (delta=$finalDelta)")
+    }
+
+    @Test
+    fun switchingVersionPreservesCenteredVerseAcrossDifferentTranslationLengths() = runComposeUiTest {
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        val secondCor = books.data!!.first { it.bookId == "2CO" }
+        BibleState.updateSelectedVersion("KJV")
+        BibleState.restoreReadingLocation(secondCor, 1)
+
+        val chaptersByVersion = mapOf(
+            "KJV" to build2CorinthiansChapter("KJV") { v ->
+                if (v < 9) {
+                    "Paul, an apostle of Jesus Christ by the will of God, and Timothy our brother, unto the church of God which is at Corinth, with all the saints in Achaia verse $v."
+                } else {
+                    "But we had the sentence of death in ourselves, that we should not trust in ourselves, but in God which raiseth the dead verse $v."
+                }
+            },
+            "BBE" to build2CorinthiansChapter("BBE") { v ->
+                if (v < 9) {
+                    "Short BBE opening $v."
+                } else {
+                    "Yes, we ourselves have had the answer of death in our hearts, so that we might not put our faith in ourselves, but in God who makes the dead come back to life verse $v."
+                }
+            },
+        )
+        val currentVersion = androidx.compose.runtime.mutableStateOf("KJV")
+        val currentChapters = androidx.compose.runtime.mutableStateOf(chaptersByVersion.getValue("KJV"))
+
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(400.dp, 600.dp)) {
+                    BibleScripturesPager(
+                        chapters = currentChapters.value,
+                        bibleVersion = currentVersion.value,
+                        selectedBook = secondCor,
+                        isAISummaryLoading = false,
+                        showAISummary = false,
+                        bottomSheetScaffoldState = rememberBottomSheetScaffoldState(
+                            bottomSheetState = rememberBottomSheetState(BottomSheetValue.Collapsed)
+                        ),
+                        loadChapter = { _, _, version, _ ->
+                            currentChapters.value = chaptersByVersion.getValue(version)
+                        },
+                        initialShowGestureTutorial = false,
+                    )
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(120)
+        waitForIdle()
+        scrollVerseToViewportCenter(9)
+
+        runOnIdle { currentVersion.value = "BBE" }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+
+        val deltaAfterSwitch = abs(measureVerseScreenMidY(9) - readerCenterY())
+        assertTrue(
+            deltaAfterSwitch <= 40f,
+            "Verse 9 must remain centered after switching from KJV to BBE (delta=$deltaAfterSwitch)",
+        )
+        runOnIdle {
+            assertEquals("BBE", ReadingSession.current?.version)
+            assertTrue((ReadingSession.current?.characterOffset ?: 0) > 0)
+        }
+    }
+
+    @Test
+    fun chainedVersionSwitchesWithoutScrollingKeepCenteredVerse() = runComposeUiTest {
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        val secondCor = books.data!!.first { it.bookId == "2CO" }
+        BibleState.updateSelectedVersion("KJV")
+        BibleState.restoreReadingLocation(secondCor, 1)
+
+        val chaptersByVersion = mapOf(
+            "KJV" to build2CorinthiansChapter("KJV") { v ->
+                "KJV extended rendering for verse $v of Second Corinthians chapter one so that the chapter scrolls deeply."
+            },
+            "BBE" to build2CorinthiansChapter("BBE") { v ->
+                if (v < 9) "BBE concise verse $v." else "BBE fuller verse $v with extra words to shift character offsets."
+            },
+            "ASV" to build2CorinthiansChapter("ASV") { v ->
+                "ASV American Standard Version wording for verse $v with additional narrative detail across lines."
+            },
+        )
+        val currentVersion = androidx.compose.runtime.mutableStateOf("KJV")
+        val currentChapters = androidx.compose.runtime.mutableStateOf(chaptersByVersion.getValue("KJV"))
+
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(400.dp, 600.dp)) {
+                    BibleScripturesPager(
+                        chapters = currentChapters.value,
+                        bibleVersion = currentVersion.value,
+                        selectedBook = secondCor,
+                        isAISummaryLoading = false,
+                        showAISummary = false,
+                        bottomSheetScaffoldState = rememberBottomSheetScaffoldState(
+                            bottomSheetState = rememberBottomSheetState(BottomSheetValue.Collapsed)
+                        ),
+                        loadChapter = { _, _, version, _ ->
+                            currentChapters.value = chaptersByVersion.getValue(version)
+                        },
+                        initialShowGestureTutorial = false,
+                    )
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(120)
+        waitForIdle()
+        scrollVerseToViewportCenter(9)
+
+        runOnIdle { currentVersion.value = "BBE" }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+        val deltaBbe = abs(measureVerseScreenMidY(9) - readerCenterY())
+        assertTrue(deltaBbe <= 40f, "Verse 9 must remain centered after KJV -> BBE (delta=$deltaBbe)")
+
+        runOnIdle { currentVersion.value = "ASV" }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+        val deltaAsV = abs(measureVerseScreenMidY(9) - readerCenterY())
+        assertTrue(deltaAsV <= 40f, "Verse 9 must remain centered after BBE -> ASV without scrolling (delta=$deltaAsV)")
+    }
+
+    @Test
+    fun switchingVersionAtTopOfChapterStaysAtTop() = runComposeUiTest {
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        val secondCor = books.data!!.first { it.bookId == "2CO" }
+        BibleState.updateSelectedVersion("KJV")
+        BibleState.restoreReadingLocation(secondCor, 1)
+
+        val chaptersByVersion = mapOf(
+            "KJV" to build2CorinthiansChapter("KJV") { v -> "KJV verse $v text for chapter scroll verification." },
+            "BBE" to build2CorinthiansChapter("BBE") { v -> "BBE verse $v text for chapter scroll verification." },
+        )
+        val currentVersion = androidx.compose.runtime.mutableStateOf("KJV")
+        val currentChapters = androidx.compose.runtime.mutableStateOf(chaptersByVersion.getValue("KJV"))
+
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(400.dp, 600.dp)) {
+                    BibleScripturesPager(
+                        chapters = currentChapters.value,
+                        bibleVersion = currentVersion.value,
+                        selectedBook = secondCor,
+                        isAISummaryLoading = false,
+                        showAISummary = false,
+                        bottomSheetScaffoldState = rememberBottomSheetScaffoldState(
+                            bottomSheetState = rememberBottomSheetState(BottomSheetValue.Collapsed)
+                        ),
+                        loadChapter = { _, _, version, _ ->
+                            currentChapters.value = chaptersByVersion.getValue(version)
+                        },
+                        initialShowGestureTutorial = false,
+                    )
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(120)
+        waitForIdle()
+        val topBefore = onNodeWithTag("ScriptureText").fetchSemanticsNode().positionInRoot.y
+
+        runOnIdle { currentVersion.value = "BBE" }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+
+        val topAfter = onNodeWithTag("ScriptureText").fetchSemanticsNode().positionInRoot.y
+        assertEquals(topBefore, topAfter, 2f, "Top of chapter must stay at top when switching versions")
+    }
+
+    @Test
+    fun rapidVersionSwitchBeforeFirstVersionFinishesLoadsPreservesOriginalVerse() = runComposeUiTest {
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        val secondCor = books.data!!.first { it.bookId == "2CO" }
+        BibleState.updateSelectedVersion("KJV")
+        BibleState.restoreReadingLocation(secondCor, 1)
+
+        val kjvChapter = build2CorinthiansChapter("KJV") { v ->
+            "KJV verse $v in Second Corinthians chapter one with enough length for realistic scrolling."
+        }
+        val asvChapter = build2CorinthiansChapter("ASV") { v ->
+            if (v < 9) "ASV short $v." else "ASV fuller verse $v text to verify verse centering across rapid switches."
+        }
+        val currentVersion = androidx.compose.runtime.mutableStateOf("KJV")
+        val currentChapters = androidx.compose.runtime.mutableStateOf(kjvChapter)
+
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(400.dp, 600.dp)) {
+                    BibleScripturesPager(
+                        chapters = currentChapters.value,
+                        bibleVersion = currentVersion.value,
+                        selectedBook = secondCor,
+                        isAISummaryLoading = false,
+                        showAISummary = false,
+                        bottomSheetScaffoldState = rememberBottomSheetScaffoldState(
+                            bottomSheetState = rememberBottomSheetState(BottomSheetValue.Collapsed)
+                        ),
+                        loadChapter = { _, _, version, _ ->
+                            if (version == "ASV") {
+                                currentChapters.value = asvChapter
+                            }
+                            // Simulate BBE still in-flight (not yet delivered) before user selects ASV
+                        },
+                        initialShowGestureTutorial = false,
+                    )
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(120)
+        waitForIdle()
+        scrollVerseToViewportCenter(9)
+
+        runOnIdle { currentVersion.value = "BBE" }
+        mainClock.advanceTimeBy(50)
+        waitForIdle()
+
+        runOnIdle { currentVersion.value = "ASV" }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+
+        val deltaAsv = abs(measureVerseScreenMidY(9) - readerCenterY())
+        assertTrue(deltaAsv <= 40f, "Verse 9 must remain centered after rapid KJV -> BBE -> ASV switch (delta=$deltaAsv)")
+    }
+
+    @Test
+    fun doubleTapEnlargeAndShrinkKeepCenterVerseCentered() = runComposeUiTest {
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        val secondCor = books.data!!.first { it.bookId == "2CO" }
+        BibleState.updateSelectedBook(secondCor)
+        BibleState.updateSelectedVersion("KJV")
+
+        val chapter = build2CorinthiansChapter("KJV") { v ->
+            "For we would not, brethren, have you ignorant of our trouble which came to us in Asia, verse $v."
+        }
+        val fontSizeState = androidx.compose.runtime.mutableStateOf(22f)
+        lateinit var scrollState: ScrollState
+        lateinit var readingState: ScriptureReadingState
+
+        setContent {
+            BibleBibleTheme {
+                scrollState = rememberScrollState()
+                readingState = rememberScriptureReadingState()
+                Box(Modifier.size(380.dp, 540.dp)) {
+                    BibleScriptures(
+                        chapters = chapter,
+                        scrollState = scrollState,
+                        selectedFontSize = fontSizeState.value,
+                        onFontSizeChanged = { fontSizeState.value = it },
+                        readingState = readingState,
+                    )
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(120)
+        waitForIdle()
+        scrollVerseToViewportCenter(9)
+
+        onNodeWithTag("ScriptureReader").performTouchInput { doubleClick() }
+        mainClock.advanceTimeBy(300)
+        waitForIdle()
+
+        runOnIdle { assertEquals(30f, fontSizeState.value) }
+        val deltaEnlarged = abs(measureVerseScreenMidY(9) - readerCenterY())
+        assertTrue(
+            deltaEnlarged <= 40f,
+            "Verse 9 must stay centered after double-tap enlarge (delta=$deltaEnlarged)",
+        )
+
+        onNodeWithTag("ScriptureReader").performTouchInput { doubleClick() }
+        mainClock.advanceTimeBy(300)
+        waitForIdle()
+
+        runOnIdle { assertEquals(22f, fontSizeState.value) }
+        val deltaShrunk = abs(measureVerseScreenMidY(9) - readerCenterY())
+        assertTrue(
+            deltaShrunk <= 40f,
+            "Verse 9 must stay centered after double-tap return to normal size (delta=$deltaShrunk)",
+        )
+    }
+
+    @Test
+    fun extractVerseRangesAndMissingVerseFallback() = runComposeUiTest {
+        val englishRaw = "[1] First verse. [2] Second verse. [3] Third verse."
+        val englishRanges = extractVerseRangesFromRawText(englishRaw, "KJV")
+        assertEquals(listOf(1, 2, 3), englishRanges.keys.toList())
+        assertEquals("[2] Second verse.", englishRaw.substring(englishRanges.getValue(2)))
+
+        val svdRaw = "1 في البدء خلق الله.\n2 وكانت الأرض خربة.\n3 وقال الله ليكن نور."
+        val svdRanges = extractVerseRangesFromRawText(svdRaw, "SVD")
+        assertEquals(listOf(1, 2, 3), svdRanges.keys.toList())
+        assertEquals("2 وكانت الأرض خربة.", svdRaw.substring(svdRanges.getValue(2)))
+
+        val sparseText = "[1] Alpha. [10] Verse ten is here. [14] Verse fourteen."
+        lateinit var layout: TextLayoutResult
+        setContent {
+            androidx.compose.material.Text(
+                text = sparseText,
+                onTextLayout = { layout = it },
+            )
+        }
+        waitForIdle()
+
+        val sparseRanges = extractVerseRangesFromRawText(sparseText, "KJV")
+        val targetForMissing12 = resolveCenteredScrollOffset(
+            anchor = CenteredReadingAnchor(verseNumber = 12, verseFraction = 0.5f),
+            textLayout = layout,
+            verseRanges = sparseRanges,
+            viewportHeight = 400,
+            contentInset = 12,
+            maxScroll = 1000,
+            preferVerse = true,
+        )
+        val targetForNearest10 = resolveCenteredScrollOffset(
+            anchor = CenteredReadingAnchor(verseNumber = 10, verseFraction = 0.5f),
+            textLayout = layout,
+            verseRanges = sparseRanges,
+            viewportHeight = 400,
+            contentInset = 12,
+            maxScroll = 1000,
+            preferVerse = true,
+        )
+        assertEquals(targetForNearest10, targetForMissing12)
     }
 
 }
