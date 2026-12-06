@@ -66,20 +66,26 @@ import data.analytics.AnalyticsTracker
 import data.appPrefs.ReaderTutorialPrefs
 import data.appPrefs.ReadingSession
 import data.appPrefs.canonicalBookKey
+import data.appPrefs.updateUserPrefsBibleVersion
 import data.bible.BibleChapterUIState
 import data.bible.BibleState
 import data.bible.BibleVersion
 import data.bible.BookData
 import data.bible.currentTimeMillis
 import data.bible.fetchBibleChapter
+import data.bible.fetchSecondaryBibleChapter
 import data.bible.prefetchBibleChapter
+import data.bible.resolveParallelAudioSelection
 import data.config.CloudSessionManager
 import data.notifications.bookNumberForUsfm
 import data.notifications.usfmForBookNumber
 import data.plans.ReadingPlanRepository
 import email.kevinphillips.biblebible.isDesktopPlatform
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import ui.audio.ChapterAudioMiniBar
+import ui.parallel.ParallelScripturesView
 import ui.plans.PlanReaderCompletionBar
 import ui.plans.PlanReaderTopStrip
 
@@ -113,6 +119,9 @@ internal fun BibleScripturesPager(
     loadChapter: suspend (BookData, Int, String, Boolean) -> Unit = { book, chapter, version, history ->
         fetchBibleChapter(book, chapter, version, history)
     },
+    loadSecondaryChapter: suspend (BookData, Int, String) -> Unit = { book, chapter, version ->
+        fetchSecondaryBibleChapter(book, chapter, version)
+    },
     prefetchChapter: suspend (BookData, Int, String) -> Unit = { book, chapter, version ->
         prefetchBibleChapter(book, chapter, version)
     },
@@ -127,6 +136,8 @@ internal fun BibleScripturesPager(
     val bookId = BibleState.getBookOrdinal(selectedBook.remoteKey).coerceAtLeast(1)
     val sameBook = chapters.bookId == bookId
     val chapterCount = if (sameBook) chapters.chapterList?.size?.coerceAtLeast(1) ?: 1 else 1
+    val isParallelActive = BibleState.isParallelModeActive
+    val secondaryVersion = BibleState.resolvedSecondaryVersion()
     val tutorialEnabled = CloudSessionManager.featureFlags.readerTutorialEnabled
     val reminderDays = CloudSessionManager.featureFlags.readerTutorialReminderDays
     var tutorialDismissed by remember { mutableStateOf(false) }
@@ -198,6 +209,26 @@ internal fun BibleScripturesPager(
             if (!loaded) {
                 val newLocation = !sameBook || chapters.chapterId != chapter
                 loadChapter(selectedBook, chapter, bibleVersion, newLocation)
+            }
+        }
+
+        LaunchedEffect(
+            isParallelActive,
+            selectedBook.bookId,
+            secondaryVersion,
+            pagerState.settledPage,
+            BibleState.navigationGeneration,
+        ) {
+            if (!isParallelActive) return@LaunchedEffect
+            val chapter = pagerState.settledPage + 1
+            val currentSecondary = BibleState.parallelSecondaryChapter
+            val secondaryLoaded = currentSecondary != null &&
+                currentSecondary.bookId == bookId &&
+                currentSecondary.chapterId == chapter &&
+                currentSecondary.version.equals(secondaryVersion, ignoreCase = true) &&
+                currentSecondary.text != null
+            if (!secondaryLoaded) {
+                loadSecondaryChapter(selectedBook, chapter, secondaryVersion)
             }
         }
 
@@ -317,12 +348,37 @@ internal fun BibleScripturesPager(
             }
 
             val activeVersionMeta = BibleState.versionMetadata(bibleVersion)
+            val secondaryVersionMeta = if (isParallelActive) BibleState.versionMetadata(secondaryVersion) else null
             val settledChapterNumber = (pagerState.settledPage + 1).coerceAtLeast(1)
-            if (activeVersionMeta != null && shouldShowChapterAudioBar(activeVersionMeta, showAISummary, sameBook, chapters.text != null)) {
+            val audioSelection = resolveParallelAudioSelection(
+                primary = activeVersionMeta,
+                secondary = secondaryVersionMeta,
+                parallelActive = isParallelActive,
+                preferredAudioVersion = BibleState.parallelAudioVersion,
+            )
+            val displayAudioMeta = audioSelection.activeVersion
+            val activeAudioChapterReady = if (
+                isParallelActive &&
+                displayAudioMeta != null &&
+                displayAudioMeta.shortChipLabel.equals(secondaryVersion, ignoreCase = true) &&
+                !displayAudioMeta.shortChipLabel.equals(bibleVersion, ignoreCase = true)
+            ) {
+                val sec = BibleState.parallelSecondaryChapter
+                sec?.bookId == bookId && sec.chapterId == settledChapterNumber && sec.text != null
+            } else {
+                chapters.text != null
+            }
+            if (displayAudioMeta != null &&
+                shouldShowChapterAudioBar(displayAudioMeta, showAISummary, sameBook, activeAudioChapterReady)
+            ) {
                 ChapterAudioMiniBar(
                     bookId = bookId.toString(),
                     chapter = settledChapterNumber,
-                    version = activeVersionMeta,
+                    version = displayAudioMeta,
+                    alternateAudioVersions = audioSelection.availableAudioVersions,
+                    onSelectAudioVersion = { chosen ->
+                        BibleState.parallelAudioVersion = chosen.shortChipLabel
+                    },
                 )
             }
 
@@ -466,7 +522,7 @@ internal fun BibleScripturesPager(
                         }
                     ).verticalEdgeTurns(
                         upward = {
-                            if (showAISummary || !sameBook || chapters.text == null ||
+                            if (isParallelActive || showAISummary || !sameBook || chapters.text == null ||
                                 chapters.chapterId != pagerState.settledPage + 1 || pagerState.isScrollInProgress ||
                                 scriptureScrollState.maxValue == Int.MAX_VALUE || scriptureScrollState.canScrollForward
                             ) {
@@ -491,7 +547,7 @@ internal fun BibleScripturesPager(
                         },
                         downward = {
                             verticalHomeTurn.takeIf {
-                                !showAISummary && sameBook && chapters.text != null &&
+                                !isParallelActive && !showAISummary && sameBook && chapters.text != null &&
                                     chapters.chapterId == pagerState.settledPage + 1 &&
                                     !pagerState.isScrollInProgress && !scriptureScrollState.canScrollBackward
                             }
@@ -521,27 +577,73 @@ internal fun BibleScripturesPager(
                                 "summary" -> key(chapters.bookId, chapters.chapterId, bibleVersion) {
                                     GeminiSummary(summaryScrollState, BibleState.selectedFontSize)
                                 }
-                                else -> BibleScriptures(
-                                    chapters,
-                                    scriptureScrollState,
-                                    BibleState.selectedFontSize,
-                                    onFontSizeChanged = { BibleState.selectedFontSize = it },
-                                    readingState = readingState,
-                                    onFontGestureUsed = { dismissGestureTutorial("gesture") },
-                                    pendingVersionRestore = activePendingVersionRestore.takeIf { isChapterReady },
-                                    onVersionRestoreConsumed = { versionAnchorTracker.consumePendingRestore(it) },
-                                    onCenteredAnchorChanged = { anchor ->
-                                        if (isChapterReady) {
-                                            versionAnchorTracker.recordAnchor(
-                                                bookId = bookId,
-                                                chapterId = targetChapter,
-                                                contentVersion = chapters.version.orEmpty(),
-                                                activeBibleVersion = bibleVersion,
-                                                anchor = anchor,
-                                            )
-                                        }
-                                    },
-                                )
+                                else -> if (isParallelActive) {
+                                    val matchingSecondary = BibleState.parallelSecondaryChapter?.takeIf {
+                                        it.bookId == bookId &&
+                                            it.chapterId == targetChapter &&
+                                            it.version.equals(secondaryVersion, ignoreCase = true)
+                                    }
+                                    ParallelScripturesView(
+                                        primaryChapter = chapters,
+                                        secondaryChapter = matchingSecondary,
+                                        primaryVersion = bibleVersion,
+                                        secondaryVersion = secondaryVersion,
+                                        secondaryLoading = BibleState.parallelSecondaryLoading,
+                                        secondaryError = BibleState.parallelSecondaryError,
+                                        splitRatio = BibleState.parallelSplitRatio,
+                                        syncEnabled = BibleState.parallelSyncEnabled,
+                                        selectedFontSize = BibleState.selectedFontSize,
+                                        onFontSizeChanged = { BibleState.selectedFontSize = it },
+                                        onSplitRatioChange = {
+                                            BibleState.updateParallelSplitRatio(it, persist = false)
+                                        },
+                                        onSplitRatioCommit = {
+                                            BibleState.updateParallelSplitRatio(it, persist = true)
+                                        },
+                                        onToggleSync = {
+                                            BibleState.setParallelSyncEnabled(!BibleState.parallelSyncEnabled)
+                                        },
+                                        onSwapVersions = {
+                                            val (newPrimary, _) = BibleState.swapParallelVersions()
+                                            scope.launch(Dispatchers.IO) {
+                                                updateUserPrefsBibleVersion(newPrimary)
+                                            }
+                                        },
+                                        onRetrySecondary = {
+                                            scope.launch {
+                                                loadSecondaryChapter(selectedBook, targetChapter, secondaryVersion)
+                                            }
+                                        },
+                                        onFontGestureUsed = { dismissGestureTutorial("gesture") },
+                                        onScrollInteraction = {
+                                            scope.launch {
+                                                bottomSheetScaffoldState.bottomSheetState.collapse()
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    BibleScriptures(
+                                        chapters,
+                                        scriptureScrollState,
+                                        BibleState.selectedFontSize,
+                                        onFontSizeChanged = { BibleState.selectedFontSize = it },
+                                        readingState = readingState,
+                                        onFontGestureUsed = { dismissGestureTutorial("gesture") },
+                                        pendingVersionRestore = activePendingVersionRestore.takeIf { isChapterReady },
+                                        onVersionRestoreConsumed = { versionAnchorTracker.consumePendingRestore(it) },
+                                        onCenteredAnchorChanged = { anchor ->
+                                            if (isChapterReady) {
+                                                versionAnchorTracker.recordAnchor(
+                                                    bookId = bookId,
+                                                    chapterId = targetChapter,
+                                                    contentVersion = chapters.version.orEmpty(),
+                                                    activeBibleVersion = bibleVersion,
+                                                    anchor = anchor,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

@@ -345,6 +345,11 @@ internal fun BibleHomeScreen(
             BibleState.exitReadingPlansToHome()
         }
     }
+    LaunchedEffect(flags.parallelComparisonEnabled) {
+        if (!flags.parallelComparisonEnabled && BibleState.parallelEnabled) {
+            BibleState.setParallelEnabled(false, persist = false)
+        }
+    }
     val exitShorts: () -> Unit = { BibleState.exitBiblicalShortsToHome() }
     val exitReader: () -> Unit = { BibleState.onHomeClick() }
 

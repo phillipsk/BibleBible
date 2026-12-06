@@ -90,3 +90,93 @@ internal fun VersionAttributionFooter(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DualVersionAttributionFooter(
+    primaryVersion: BibleVersion?,
+    secondaryVersion: BibleVersion?,
+    testTagPrefix: String,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (secondaryVersion == null ||
+        primaryVersion?.abbreviation.equals(secondaryVersion.abbreviation, ignoreCase = true)
+    ) {
+        VersionAttributionFooter(
+            version = primaryVersion ?: secondaryVersion,
+            testTagPrefix = testTagPrefix,
+            compact = compact,
+            modifier = modifier,
+        )
+        return
+    }
+    val versions = listOfNotNull(primaryVersion, secondaryVersion)
+    if (versions.isEmpty()) return
+
+    val copyrights = versions.mapNotNull { ver ->
+        val text = ver.copyright?.trim().orEmpty()
+        if (text.isEmpty()) null else ver.shortChipLabel to text
+    }
+    val publisherLinks = versions.mapNotNull { ver ->
+        val url = ver.attributionUrl?.trim().orEmpty()
+        if (!url.startsWith("https://")) return@mapNotNull null
+        val label = ver.attributionLabel?.trim().orEmpty().ifEmpty { "${ver.shortChipLabel} Rights" }
+        Triple(ver.shortChipLabel, label, url)
+    }
+    val showStarter = versions.any { it.requiresStarterLink }
+    if (copyrights.isEmpty() && publisherLinks.isEmpty() && !showStarter) return
+
+    val uriHandler = LocalUriHandler.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = if (compact) 6.dp else 16.dp, bottom = if (compact) 4.dp else 8.dp)
+            .testTag("${testTagPrefix}_attribution_footer"),
+    ) {
+        copyrights.forEach { (abbr, copyrightText) ->
+            Text(
+                text = "$abbr: $copyrightText",
+                color = Color(0x99F1F5F9),
+                fontSize = if (compact) 11.sp else 12.sp,
+                lineHeight = if (compact) 15.sp else 17.sp,
+            )
+        }
+        if (publisherLinks.isNotEmpty() || showStarter) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                publisherLinks.forEach { (abbr, label, url) ->
+                    Text(
+                        text = label,
+                        color = Color(0xFFFBD38D),
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .clickable {
+                                runCatching { uriHandler.openUri(url) }
+                            }
+                            .testTag("${testTagPrefix}_attribution_publisher_link_$abbr"),
+                    )
+                }
+                if (showStarter) {
+                    Text(
+                        text = "Powered by API.Bible",
+                        color = Color(0xFFFBD38D),
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .clickable {
+                                runCatching { uriHandler.openUri(API_BIBLE_STARTER_URL) }
+                            }
+                            .testTag("${testTagPrefix}_attribution_apibible_link"),
+                    )
+                }
+            }
+        }
+    }
+}

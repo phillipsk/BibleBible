@@ -193,9 +193,19 @@ internal fun PlanReaderReflectionCard(
     var reflectionText by remember(context.reading.id) { mutableStateOf(context.reflectionPrompt) }
     var reflectionSource by remember(context.reading.id) { mutableStateOf("Curated Reflection") }
 
-    LaunchedEffect(context.reading.id, chapterExcerpt, CloudSessionManager.onDeviceAiEnabled, BibleState.selectedVersion) {
-        val aiTextAllowed = BibleState.isActiveVersionAiTextAllowed()
-        if (CloudSessionManager.onDeviceAiEnabled && aiTextAllowed && chapterExcerpt.isNotBlank() && OnDeviceAiAssistant.isAvailable()) {
+    LaunchedEffect(
+        context.reading.id,
+        chapterExcerpt,
+        CloudSessionManager.onDeviceAiEnabled,
+        BibleState.selectedVersion,
+        BibleState.secondaryVersion,
+        BibleState.isParallelModeActive,
+    ) {
+        val aiTextAllowed = BibleState.isParallelAiTextAllowed()
+        if (!aiTextAllowed) {
+            reflectionText = context.reflectionPrompt
+            reflectionSource = "Curated Reflection"
+        } else if (CloudSessionManager.onDeviceAiEnabled && chapterExcerpt.isNotBlank() && OnDeviceAiAssistant.isAvailable()) {
             val generated = OnDeviceAiAssistant.generateGroundedReflection(
                 reference = context.reading.label,
                 chapterExcerpt = chapterExcerpt,
