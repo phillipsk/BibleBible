@@ -64,7 +64,7 @@ compose.desktop {
                 "jdk.unsupported",
             )
             packageName = "BibleBible"
-            packageVersion = "3.2.0"
+            packageVersion = "3.3.0"
             description = "Daily Bible Reading App"
             copyright = "© 2026 Kevin Phillips"
             vendor = "Kevin Phillips"
@@ -78,9 +78,9 @@ compose.desktop {
                 dockName = "My BibleBible"
                 appCategory = "public.app-category.reference"
                 minimumSystemVersion = "12.0"
-                packageBuildVersion = "25"
-                pkgPackageVersion = "3.2.0"
-                pkgPackageBuildVersion = "25"
+                packageBuildVersion = "27"
+                pkgPackageVersion = "3.3.0"
+                pkgPackageBuildVersion = "27"
                 appStore = macAppStoreSignEnabled
                 entitlementsFile.set(project.file("entitlements.plist"))
                 runtimeEntitlementsFile.set(project.file("runtime-entitlements.plist"))
