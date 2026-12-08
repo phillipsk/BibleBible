@@ -57,3 +57,9 @@ To balance fidelity and convenience, Sermon Companion offers both user-requested
 * Zero long-term media storage costs on Cloud Storage and reduced privacy risk for churches.
 * Bounded daily and per-user LLM/TTS spend even under unauthenticated abusive traffic.
 * Smooth incremental path to swap in neural de-reverb (`NEURAL_DEREVERB_WORKER_URL`) without shipping another mobile client release.
+
+### 6. Automatic Build-Variant Privacy & Gate Isolation + Cloud Run Sizing
+
+* **Automatic Debug vs Release Gate Isolation:** Every `/v1/sermons/process` upload includes `debugMode = DebugBuildFlag.isDebug` (`true` on V3 Debug / local debug builds, `false` on release store builds). On the Cloud Run backend (`sermonService.js`), `relaxGates = Boolean(debugMode && allowDebugRelaxGates)` and `doCloudBackup = Boolean(debugMode && allowDebugCloudBackup)` only take effect when the calling binary itself is a debug build AND the server debug feature flags are enabled.
+* **Production Server Baseline:** Setting `SERMON_ALLOW_DEV_ANON=false` and `SERMON_MIN_DURATION_SEC=120` enforces strict Play Integrity / App Attest or Sign-In checks, 2-minute minimum sermon duration, and zero GCS cloud audio retention automatically for all Release builds (TestFlight, Play Internal Testing, and Production) even while `FEATURE_SERMON_DEBUG_RELAX_GATES=true` and `FEATURE_SERMON_DEBUG_CLOUD_BACKUP=true` remain active for V3 Debug device testing.
+* **Cloud Run Resource Sizing:** `biblebible-api` runs with `2Gi` memory / `2` vCPU and `biblebible-dereverb` runs with `4Gi` memory / `2` vCPU / `concurrency=1` so long 35 to 60 minute sermons complete DeepFilterNet3 processing reliably without HTTP 503 container OOM kills.

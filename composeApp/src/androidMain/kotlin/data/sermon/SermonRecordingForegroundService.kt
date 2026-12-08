@@ -45,6 +45,8 @@ class SermonRecordingForegroundService : Service() {
             .setSmallIcon(applicationInfo.icon)
             .setContentTitle("Recording Sermon")
             .setContentText("Audio saved on device. Tap to return to BibleBible.")
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

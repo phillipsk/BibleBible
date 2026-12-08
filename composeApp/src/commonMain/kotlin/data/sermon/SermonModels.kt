@@ -121,6 +121,13 @@ internal data class SermonLocalSidecarDto(
     val lastSyncError: String? = null,
 )
 
+internal enum class SermonProcessingStage(val label: String) {
+    PREPARING_AUDIO("Preparing audio on device"),
+    SYNCING_CLOUD("Uploading & backing up audio"),
+    PROCESSING_AI("Cleaning pew audio & building AI recap"),
+    SAVING_RESULT("Saving audio tracks & verse links"),
+}
+
 internal data class SavedSermonRecord(
     val id: String,
     val title: String,
@@ -142,7 +149,17 @@ internal data class SavedSermonRecord(
     val gateDiagnostics: List<SermonGateDiagnosticDto> = emptyList(),
     val pendingCloudSync: Boolean = false,
     val lastSyncError: String? = null,
-)
+) {
+    fun hasCompletedAiRecap(): Boolean =
+        !pendingCloudSync &&
+            lastSyncError.isNullOrBlank() &&
+            !id.startsWith("local_") &&
+            !id.startsWith("recovered_") &&
+            (!localRecapPath.isNullOrBlank() ||
+                !localVoiceFocusPath.isNullOrBlank() ||
+                keyTakeaway.isNotBlank() ||
+                scriptureTimestamps.isNotEmpty())
+}
 
 internal sealed interface SermonProcessOutcome {
     data class Success(val sermon: SavedSermonRecord, val quota: SermonQuotaStatusDto?) : SermonProcessOutcome

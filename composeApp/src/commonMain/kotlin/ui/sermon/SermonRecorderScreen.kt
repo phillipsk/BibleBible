@@ -50,6 +50,7 @@ import data.config.CloudSessionManager
 import data.sermon.PlatformSermonRecorder
 import data.sermon.RecordedSermonFile
 import data.sermon.SermonOutputMode
+import data.sermon.SermonProcessingStage
 import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import data.sermon.StoppedSermonCapture
@@ -230,16 +231,9 @@ internal fun SermonRecorderView(
             )
 
             if (isProcessing) {
-                GoldSpinningProgressIndicator(
-                    modifier = Modifier.size(46.dp),
-                    color = gold,
-                    strokeWidth = 3.5.dp,
-                )
-                Text(
-                    text = "Running DeepFilterNet3 de-reverb, skipping worship songs, and normalizing to -19 LUFS...",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
+                SermonProcessingProgressCard(
+                    stage = SermonRepository.processingStage ?: SermonProcessingStage.SYNCING_CLOUD,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 Text(

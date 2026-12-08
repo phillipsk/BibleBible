@@ -457,4 +457,133 @@ class SermonCompanionTest {
         assertFalse(File(rawPath).exists())
         assertTrue(File(recapPath).exists())
     }
+
+    @Test
+    fun loadLocalSermonsReanchorsMovedPathsAndDeduplicatesRecoveredRows() {
+        val recorder = PlatformSermonRecorder()
+        val rawPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_uuid_shift_test.m4a", ByteArray(4096)))
+        val recapPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_uuid_shift_recap.mp3", ByteArray(512)))
+        cleanupPaths += rawPath
+        cleanupPaths += recapPath
+
+        // Simulate a prior iOS app container UUID path whose filename still exists in the new container
+        val staleRow = SavedSermonRecord(
+            id = "sermon-reanchor-1",
+            title = "Sunday Sermon Reanchored",
+            createdAt = 1_700_000_050_000L,
+            localOriginalPath = "/var/mobile/Containers/Data/Application/OLD-UUID-1234/Documents/sermons/sermon_uuid_shift_test.m4a",
+            localRecapPath = "/var/mobile/Containers/Data/Application/OLD-UUID-1234/Documents/sermons/sermon_uuid_shift_recap.mp3",
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 900,
+            spokenDurationSec = 700,
+            musicSkippedSec = 200,
+            summary = "Processed sermon summary.",
+            keyTakeaway = "Takeaway",
+            recapScript = "Script",
+            pendingCloudSync = false,
+        )
+        val duplicateRecovered = SavedSermonRecord(
+            id = "recovered_sermon_uuid_shift_test",
+            title = "Recovered Local Recording",
+            createdAt = 1_700_000_060_000L,
+            localOriginalPath = rawPath,
+            localRecapPath = null,
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 900,
+            spokenDurationSec = 900,
+            musicSkippedSec = 0,
+            summary = "Duplicate recovered row",
+            keyTakeaway = "",
+            recapScript = "",
+            pendingCloudSync = true,
+        )
+        val store = InMemorySermonStore(listOf(staleRow, duplicateRecovered))
+        SermonRepository.configureForTesting(store = store, httpClient = null, recorder = recorder)
+
+        assertEquals(1, SermonRepository.savedSermons.size)
+        val healed = SermonRepository.savedSermons.single()
+        assertEquals("sermon-reanchor-1", healed.id)
+        assertEquals(rawPath, healed.localOriginalPath)
+        assertEquals(recapPath, healed.localRecapPath)
+        assertTrue(healed.hasCompletedAiRecap())
+    }
+
+    @Test
+    fun hasCompletedAiRecapReturnsFalseForLocalOrFailedRows() {
+        val unfinishedLocal = SavedSermonRecord(
+            id = "local_sermon_123",
+            title = "Saved Church Recording",
+            createdAt = 1L,
+            localOriginalPath = "/tmp/a.m4a",
+            localRecapPath = null,
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 600,
+            spokenDurationSec = 600,
+            musicSkippedSec = 0,
+            summary = "Saved safely on this device.",
+            keyTakeaway = "",
+            recapScript = "",
+            pendingCloudSync = false,
+            lastSyncError = null,
+        )
+        val failedServer = unfinishedLocal.copy(
+            id = "sermon-server-err",
+            pendingCloudSync = false,
+            lastSyncError = "Processing failed (HTTP 503).",
+        )
+        val completed = unfinishedLocal.copy(
+            id = "sermon-done-1",
+            localRecapPath = "/tmp/recap.mp3",
+            pendingCloudSync = false,
+            lastSyncError = null,
+        )
+
+        assertFalse(unfinishedLocal.hasCompletedAiRecap())
+        assertFalse(failedServer.hasCompletedAiRecap())
+        assertTrue(completed.hasCompletedAiRecap())
+    }
+
+    @Test
+    fun deleteShortClipsUnderSecondsRemovesShortTrialsOnly() {
+        val recorder = PlatformSermonRecorder()
+        val shortPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_short_trial_del.m4a", ByteArray(2048)))
+        val longPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_long_service_keep.m4a", ByteArray(4096)))
+        cleanupPaths += shortPath
+        cleanupPaths += longPath
+
+        val shortRecord = SavedSermonRecord(
+            id = "short-1",
+            title = "Short Check",
+            createdAt = 10L,
+            localOriginalPath = shortPath,
+            localRecapPath = null,
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 45,
+            spokenDurationSec = 45,
+            musicSkippedSec = 0,
+            summary = "Short",
+            keyTakeaway = "",
+            recapScript = "",
+            pendingCloudSync = true,
+        )
+        val longRecord = shortRecord.copy(
+            id = "long-1",
+            title = "Sunday Worship",
+            createdAt = 20L,
+            localOriginalPath = longPath,
+            originalDurationSec = 1800,
+        )
+        val store = InMemorySermonStore(listOf(shortRecord, longRecord))
+        SermonRepository.configureForTesting(store = store, httpClient = null, recorder = recorder)
+
+        val deletedCount = SermonRepository.deleteShortClipsUnderSeconds(300)
+        assertEquals(1, deletedCount)
+        assertEquals(listOf("long-1"), SermonRepository.savedSermons.map { it.id })
+        assertFalse(File(shortPath).exists())
+        assertTrue(File(longPath).exists())
+    }
 }
