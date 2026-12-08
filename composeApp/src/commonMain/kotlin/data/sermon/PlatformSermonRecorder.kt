@@ -8,6 +8,13 @@ internal data class RecordedSermonFile(
     val byteCount: Long,
 )
 
+internal data class LocalSermonFileInfo(
+    val filePath: String,
+    val fileName: String,
+    val byteCount: Long,
+    val lastModifiedMs: Long,
+)
+
 internal expect class PlatformSermonRecorder() {
     fun hasPermission(): Boolean
     fun requestPermission(onResult: (Boolean) -> Unit)
@@ -18,4 +25,6 @@ internal expect class PlatformSermonRecorder() {
     fun writeLocalAudioBytes(fileName: String, bytes: ByteArray): String?
     fun readLocalAudioBytes(path: String): ByteArray?
     fun deleteLocalFile(path: String)
+    fun listLocalSermonFiles(): List<LocalSermonFileInfo>
+    fun fileByteCount(path: String): Long
 }

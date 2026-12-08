@@ -77,6 +77,7 @@ internal data class SermonProcessRequestDto(
     @SerialName("audioBase64") val audioBase64: String = "",
     @SerialName("deviceId") val deviceId: String = "",
     @SerialName("debugMode") val debugMode: Boolean = false,
+    @SerialName("browsedScriptures") val browsedScriptures: List<SermonScriptureTimestampDto> = emptyList(),
 )
 
 @Serializable

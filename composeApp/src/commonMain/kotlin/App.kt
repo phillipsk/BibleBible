@@ -20,6 +20,7 @@ import data.bible.loadBibleBooks
 import data.bible.loadBibleVersions
 import data.config.CloudSessionManager
 import data.plans.ReadingPlanRepository
+import data.sermon.SermonRepository
 import email.kevinphillips.biblebible.SetSystemBarColor
 import email.kevinphillips.biblebible.cache.DriverFactory
 import io.github.aakira.napier.DebugAntilog
@@ -66,6 +67,7 @@ fun App(modifier: Modifier = Modifier) {
                     }
                     async { runCatching { cleanReadingHistory() } }
                     async { ReadingPlanRepository.loadLocalState() }
+                    async { runCatching { SermonRepository.loadLocalSermons() } }
                     async {
                         CloudSessionManager.initializeStartupConfig()
                         AuthRepository.restoreSession()

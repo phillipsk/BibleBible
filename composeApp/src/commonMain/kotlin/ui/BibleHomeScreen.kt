@@ -34,8 +34,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -118,6 +119,8 @@ import data.config.CloudSessionManager
 import data.notifications.VotdNotificationController
 import data.notifications.parseVerseRange
 import data.plans.ReadingPlanRepository
+import data.sermon.SermonRecordingController
+import data.sermon.SermonRepository
 import data.shorts.BiblicalShortDto
 import email.kevinphillips.biblebible.PlatformBackHandler
 import kotlin.math.PI
@@ -139,6 +142,7 @@ import ui.plans.ReadingPlanTwinCard
 import ui.plans.ReadingPlansScreen
 import ui.search.InlineElasticSearchBox
 import ui.search.InlineElasticSearchResults
+import ui.sermon.ActiveSermonRecordingBar
 import ui.sermon.HomeBlendActionStrip
 import ui.sermon.SermonCompanionScreen
 import ui.sermon.SundayServiceCompanionBanner
@@ -508,6 +512,7 @@ internal fun BibleHomeScreen(
                             SermonCompanionScreen(
                                 startRecorderImmediately = BibleState.openSermonRecorderOnEntry,
                                 onBack = { BibleState.exitSermonCompanionToHome() },
+                                onMinimizeToBible = { BibleState.minimizeSermonRecorderToHome() },
                                 onOpenScripture = { ts -> BibleState.openSermonScripture(ts) },
                                 onRequestSignIn = { reason -> BibleState.openSignIn(reason) },
                             )
@@ -566,6 +571,20 @@ internal fun BibleHomeScreen(
                             }
                         }
                     }
+                }
+
+                if (SermonRecordingController.isRecording && !BibleState.showSermonCompanion) {
+                    ActiveSermonRecordingBar(
+                        onOpenRecorder = { BibleState.openSermonCompanion(startRecorder = true) },
+                        onStopNow = {
+                            SermonRecordingController.pendingStopFromFloatingBar = true
+                            BibleState.openSermonCompanion(startRecorder = true)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
                 }
 
                 if (BibleState.showSignInDialog) {
@@ -676,6 +695,7 @@ internal fun BibleHomeContent(
                             showPlans = showPlans,
                             showWords = showShorts,
                             showSermons = showSermons,
+                            savedSermonCount = SermonRepository.savedSermons.size,
                             onOpenPlans = { BibleState.openReadingPlans() },
                             onOpenWords = {
                                 BibleState.resumeShortIdOnReturn = null
@@ -1243,6 +1263,7 @@ private fun BookTileCard(
                 BibleState.updateSelectedChapter(book.remoteKey)
                 BibleState.updateSelectedBook(book)
                 BibleState.showHomePage = false
+                BibleState.recordBrowsedSermonChapter(book, 1)
             }
             .padding(horizontal = 8.dp, vertical = 10.dp),
     ) {

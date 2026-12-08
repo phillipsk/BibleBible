@@ -5,6 +5,7 @@ import data.bible.isLocalSunday
 import data.config.CloudFeatureFlagsDto
 import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
+import data.config.CloudTokenResponseDto
 import data.createHttpClient
 import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.security.ProtectedEndpoints
@@ -41,6 +42,7 @@ class SermonCompanionTest {
         cleanupPaths.forEach { path -> runCatching { File(path).delete() } }
         cleanupPaths.clear()
         DebugBuildFlag.overrideForTesting = null
+        SermonRecordingController.resetForTesting()
         SermonRepository.configureForTesting(store = InMemorySermonStore(), httpClient = null, recorder = null)
         CloudSessionManager.resetForTesting()
     }
@@ -259,5 +261,200 @@ class SermonCompanionTest {
         assertTrue(seenPaths.contains(ProtectedEndpoints.sermonProcessPath()))
         assertTrue(seenPaths.contains(ProtectedEndpoints.sermonBackupPath()))
         assertEquals("Cloud GCS Backup", savedLocally.sermon.gateDiagnostics.first().label)
+    }
+
+    @Test
+    fun expiredTokenRefreshesAutomaticallyAndRetriesSermonRequests() = runTest {
+        val recorded = writeStubRecording()
+        CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                attestationRequired = false,
+                sessionToken = "stale-expired-token",
+            )
+        )
+
+        val authHeadersSeen = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                ProtectedEndpoints.authTokenPath() ->
+                    respond(
+                        Json.encodeToString(
+                            CloudTokenResponseDto(
+                                sessionToken = "fresh-token-456",
+                                tier = "anon",
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                ProtectedEndpoints.sermonQuotaPath() -> {
+                    val auth = request.headers[HttpHeaders.Authorization].orEmpty()
+                    authHeadersSeen += auth
+                    if (auth == "Bearer stale-expired-token") {
+                        respond(
+                            Json.encodeToString(
+                                SermonGatewayErrorDto(
+                                    error = "Valid session token is required.",
+                                    code = "expired_token",
+                                )
+                            ),
+                            HttpStatusCode.Unauthorized,
+                            jsonHeaders,
+                        )
+                    } else {
+                        respond(
+                            Json.encodeToString(SermonQuotaStatusDto(tier = "anon", isSignedIn = false)),
+                            HttpStatusCode.OK,
+                            jsonHeaders,
+                        )
+                    }
+                }
+                ProtectedEndpoints.sermonProcessPath() -> {
+                    val auth = request.headers[HttpHeaders.Authorization].orEmpty()
+                    authHeadersSeen += auth
+                    if (auth == "Bearer stale-expired-token") {
+                        respond(
+                            Json.encodeToString(
+                                SermonGatewayErrorDto(
+                                    error = "Valid session token is required.",
+                                    code = "expired_token",
+                                )
+                            ),
+                            HttpStatusCode.Unauthorized,
+                            jsonHeaders,
+                        )
+                    } else {
+                        respond(
+                            Json.encodeToString(
+                                SermonProcessResponseDto(
+                                    sermonId = "sermon-refreshed-1",
+                                    title = "Renewed Hope",
+                                    originalDurationSec = 1800,
+                                    spokenDurationSec = 1500,
+                                    summary = "Processed after automatic 401 refresh.",
+                                )
+                            ),
+                            HttpStatusCode.OK,
+                            jsonHeaders,
+                        )
+                    }
+                }
+                else -> respond("{}", HttpStatusCode.NotFound, jsonHeaders)
+            }
+        }
+
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        SermonRepository.configureForTesting(InMemorySermonStore(), http, PlatformSermonRecorder())
+
+        val quota = SermonRepository.fetchQuota()
+        assertNotNull(quota)
+        assertEquals("fresh-token-456", CloudSessionManager.sessionToken)
+
+        // Reset back to stale token to also verify processRecordedSermon 401 retry independently
+        CloudSessionManager.applyRuntimeConfig(CloudRuntimeConfigDto(attestationRequired = false, sessionToken = "stale-expired-token"))
+        val outcome = SermonRepository.processRecordedSermon(recorded, SermonOutputMode.BOTH)
+        val success = assertIs<SermonProcessOutcome.Success>(outcome)
+        assertEquals("sermon-refreshed-1", success.sermon.id)
+        assertEquals(listOf("Bearer stale-expired-token", "Bearer fresh-token-456", "Bearer stale-expired-token", "Bearer fresh-token-456"), authHeadersSeen)
+    }
+
+    @Test
+    fun browsedScripturesRecordedWhileListeningMergeWithAiTimestamps() {
+        SermonRecordingController.isRecording = true
+        SermonRecordingController.startedAtMs = 1_000_000L
+
+        SermonRecordingController.recordBrowsedScripture("PSA", "Psalms", 23, nowMs = 1_060_000L)
+        // Duplicate within 30s of same chapter is ignored
+        SermonRecordingController.recordBrowsedScripture("PSA", "Psalms", 23, nowMs = 1_075_000L)
+        // Switching to a new book records immediately
+        SermonRecordingController.recordBrowsedScripture("ROM", "Romans", 8, nowMs = 1_080_000L)
+
+        assertEquals(2, SermonRecordingController.browsedScriptures.size)
+
+        val aiTimestamps = listOf(
+            SermonScriptureTimestampDto(
+                reference = "Romans 8:28",
+                bookUsfm = "ROM",
+                chapter = 8,
+                verseStart = 28,
+                verseEnd = 28,
+                timestampSeconds = 95,
+                contextSnippet = "All things work together for good.",
+            ),
+            SermonScriptureTimestampDto(
+                reference = "John 3:16",
+                bookUsfm = "JHN",
+                chapter = 3,
+                verseStart = 16,
+                verseEnd = 16,
+                timestampSeconds = 210,
+                contextSnippet = "For God so loved the world.",
+            ),
+        )
+
+        val merged = SermonRepository.mergeScriptureTimestamps(
+            aiTimestamps = aiTimestamps,
+            browsed = SermonRecordingController.browsedScriptures.toList(),
+        )
+        // Psalms 23 kept alongside John 3:16; Romans 8 at 80s deduplicated against AI Romans 8:28 at 95s
+        assertEquals(listOf("PSA", "ROM", "JHN"), merged.map { it.bookUsfm })
+        assertEquals(60, merged.first().timestampSeconds)
+    }
+
+    @Test
+    fun orphanedLocalAudioFilesAreRecoveredAutomaticallyOnLoad() {
+        val recorder = PlatformSermonRecorder()
+        val largeStub = byteArrayOf(
+            0, 0, 0, 24,
+            'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'M'.code.toByte(), '4'.code.toByte(), 'A'.code.toByte(), ' '.code.toByte(),
+        ) + ByteArray(6400)
+        val orphanPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_orphan_recovery_test.m4a", largeStub))
+        cleanupPaths += orphanPath
+
+        val store = InMemorySermonStore()
+        SermonRepository.configureForTesting(store = store, httpClient = null, recorder = recorder)
+
+        val recovered = SermonRepository.savedSermons.firstOrNull { it.localOriginalPath == orphanPath }
+        assertNotNull(recovered)
+        assertEquals("Recovered Local Recording", recovered.title)
+        assertTrue(recovered.pendingCloudSync)
+    }
+
+    @Test
+    fun deleteRawAudioOnlyPreservesRecapAndSummary() {
+        val recorder = PlatformSermonRecorder()
+        val rawPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_hygiene_raw.m4a", ByteArray(2048)))
+        val recapPath = assertNotNull(recorder.writeLocalAudioBytes("sermon_hygiene_recap.mp3", ByteArray(512)))
+        cleanupPaths += rawPath
+        cleanupPaths += recapPath
+
+        val record = SavedSermonRecord(
+            id = "sermon-hygiene-1",
+            title = "Grace Upon Grace",
+            createdAt = 1_700_000_000_000L,
+            localOriginalPath = rawPath,
+            localRecapPath = recapPath,
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 1800,
+            spokenDurationSec = 1500,
+            musicSkippedSec = 300,
+            summary = "Key summary remains available after freeing raw audio.",
+            keyTakeaway = "Walk in grace.",
+            recapScript = "Script...",
+            pendingCloudSync = false,
+        )
+        val store = InMemorySermonStore(listOf(record))
+        SermonRepository.configureForTesting(store = store, httpClient = null, recorder = recorder)
+
+        SermonRepository.deleteRawAudioOnly(record)
+        val updated = assertNotNull(SermonRepository.savedSermons.firstOrNull { it.id == "sermon-hygiene-1" })
+        assertEquals("", updated.localOriginalPath)
+        assertEquals(recapPath, updated.localRecapPath)
+        assertEquals("Key summary remains available after freeing raw audio.", updated.summary)
+        assertFalse(File(rawPath).exists())
+        assertTrue(File(recapPath).exists())
     }
 }

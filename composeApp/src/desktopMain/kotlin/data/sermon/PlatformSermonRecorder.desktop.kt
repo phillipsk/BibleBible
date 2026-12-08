@@ -64,4 +64,21 @@ internal actual class PlatformSermonRecorder actual constructor() {
     actual fun deleteLocalFile(path: String) {
         runCatching { File(path).takeIf { it.isFile }?.delete() }
     }
+
+    actual fun listLocalSermonFiles(): List<LocalSermonFileInfo> = runCatching {
+        sermonsDir().listFiles()
+            ?.filter { it.isFile }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map { f ->
+                LocalSermonFileInfo(
+                    filePath = f.absolutePath,
+                    fileName = f.name,
+                    byteCount = f.length(),
+                    lastModifiedMs = f.lastModified(),
+                )
+            }.orEmpty()
+    }.getOrDefault(emptyList())
+
+    actual fun fileByteCount(path: String): Long =
+        runCatching { File(path).takeIf { it.isFile }?.length() ?: 0L }.getOrDefault(0L)
 }

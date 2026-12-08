@@ -25,6 +25,7 @@ import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
+import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Slider
 import androidx.compose.material.SliderDefaults
 import androidx.compose.material.Surface
@@ -53,8 +54,10 @@ import data.auth.AuthRepository
 import data.config.CloudSessionManager
 import data.sermon.SavedSermonRecord
 import data.sermon.SermonProcessOutcome
+import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import data.sermon.SermonScriptureTimestampDto
+import data.sermon.StoppedSermonCapture
 import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.launch
 import ui.audio.ChapterAudioStatus
@@ -70,11 +73,14 @@ private enum class SermonTrackSelection(val label: String) {
 internal fun SermonCompanionScreen(
     startRecorderImmediately: Boolean = false,
     onBack: () -> Unit,
+    onMinimizeToBible: () -> Unit = onBack,
     onOpenScripture: (SermonScriptureTimestampDto) -> Unit,
     onRequestSignIn: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var showRecorder by remember(startRecorderImmediately) { mutableStateOf(startRecorderImmediately) }
+    val startInRecorder = startRecorderImmediately || SermonRecordingController.isRecording
+    var showRecorder by remember(startRecorderImmediately) { mutableStateOf(startInRecorder) }
+    var showLibrary by remember(startRecorderImmediately) { mutableStateOf(!startInRecorder) }
     var isProcessing by remember { mutableStateOf(false) }
     var recorderError by remember { mutableStateOf<String?>(null) }
     var selectedSermon by remember { mutableStateOf<SavedSermonRecord?>(null) }
@@ -83,11 +89,67 @@ internal fun SermonCompanionScreen(
     val quota = SermonRepository.quotaStatus
     val isSignedIn = AuthRepository.isSignedIn
 
+    fun handleStoppedCapture(capture: StoppedSermonCapture) {
+        isProcessing = true
+        recorderError = null
+        scope.launch {
+            val outcome = SermonRepository.processRecordedSermon(
+                recorded = capture.file,
+                outputMode = capture.outputMode,
+                browsedScriptures = capture.browsedScriptures,
+            )
+            isProcessing = false
+            when (outcome) {
+                is SermonProcessOutcome.Success -> {
+                    showRecorder = false
+                    showLibrary = false
+                    selectedSermon = outcome.sermon
+                }
+                is SermonProcessOutcome.SavedLocally -> {
+                    showRecorder = false
+                    showLibrary = false
+                    selectedSermon = outcome.sermon
+                }
+                is SermonProcessOutcome.QuotaExceeded -> {
+                    if (outcome.requiresSignInUpgrade && !isSignedIn) {
+                        showRecorder = false
+                        showLibrary = false
+                        selectedSermon = outcome.savedSermon ?: selectedSermon
+                        onRequestSignIn(outcome.message)
+                    } else {
+                        recorderError = "${outcome.message} Recording was saved locally."
+                        selectedSermon = outcome.savedSermon ?: selectedSermon
+                    }
+                }
+                is SermonProcessOutcome.NonSermonRejected -> {
+                    recorderError = "${outcome.message} Recording was saved locally."
+                    selectedSermon = outcome.savedSermon ?: selectedSermon
+                }
+                is SermonProcessOutcome.Error -> {
+                    recorderError = outcome.message
+                    selectedSermon = outcome.savedSermon ?: selectedSermon
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         SermonRepository.loadLocalSermons()
         SermonRepository.fetchQuota()
-        if (selectedSermon == null && !startRecorderImmediately) {
+        if (selectedSermon == null && !startInRecorder) {
             selectedSermon = SermonRepository.savedSermons.firstOrNull()
+        }
+    }
+
+    LaunchedEffect(SermonRecordingController.pendingStopFromFloatingBar) {
+        if (SermonRecordingController.pendingStopFromFloatingBar && SermonRecordingController.isRecording) {
+            SermonRecordingController.pendingStopFromFloatingBar = false
+            showRecorder = true
+            SermonRecordingController.stopRecording()
+                .onSuccess { capture -> handleStoppedCapture(capture) }
+                .onFailure { err ->
+                    recorderError = err.message ?: "Unable to finish recording."
+                }
         }
     }
 
@@ -100,58 +162,31 @@ internal fun SermonCompanionScreen(
                 showRecorder = false
                 if (selectedSermon == null) {
                     selectedSermon = SermonRepository.savedSermons.firstOrNull()
+                    showLibrary = true
                 }
             },
-            onStopAndProcess = { recordedFile, outputMode, _ ->
-                isProcessing = true
-                recorderError = null
-                scope.launch {
-                    when (val outcome = SermonRepository.processRecordedSermon(recordedFile, outputMode)) {
-                        is SermonProcessOutcome.Success -> {
-                            isProcessing = false
-                            showRecorder = false
-                            selectedSermon = outcome.sermon
-                        }
-                        is SermonProcessOutcome.SavedLocally -> {
-                            isProcessing = false
-                            showRecorder = false
-                            selectedSermon = outcome.sermon
-                        }
-                        is SermonProcessOutcome.QuotaExceeded -> {
-                            isProcessing = false
-                            if (outcome.requiresSignInUpgrade && !isSignedIn) {
-                                showRecorder = false
-                                selectedSermon = outcome.savedSermon ?: selectedSermon
-                                onRequestSignIn(outcome.message)
-                            } else {
-                                recorderError = "${outcome.message} Recording was saved locally."
-                                selectedSermon = outcome.savedSermon ?: selectedSermon
-                            }
-                        }
-                        is SermonProcessOutcome.NonSermonRejected -> {
-                            isProcessing = false
-                            recorderError = "${outcome.message} Recording was saved locally."
-                            selectedSermon = outcome.savedSermon ?: selectedSermon
-                        }
-                        is SermonProcessOutcome.Error -> {
-                            isProcessing = false
-                            recorderError = outcome.message
-                            selectedSermon = outcome.savedSermon ?: selectedSermon
-                        }
-                    }
-                }
-            },
+            onMinimizeToBible = onMinimizeToBible,
+            onStopCapture = { capture -> handleStoppedCapture(capture) },
         )
         return
     }
 
     val gold = Color(0xFFFBD38D)
     val coral = Color(0xFFF48B8B)
+    val green = Color(0xFF6EE7B7)
     val player = rememberPlatformChapterAudioPlayer()
     val playbackState by player.state.collectAsState()
-    var activeTrack by remember(selectedSermon?.id) { mutableStateOf(SermonTrackSelection.AI_RECAP) }
-    var activeTimestampSec by remember(selectedSermon?.id) { mutableStateOf<Int?>(null) }
-    var pendingSeekMs by remember(selectedSermon?.id) { mutableStateOf<Long?>(null) }
+    val activeSermon = if (showLibrary) null else (selectedSermon ?: sermons.firstOrNull())
+    var activeTrack by remember(activeSermon?.id) {
+        val defaultChoice = when {
+            activeSermon?.localRecapPath != null -> SermonTrackSelection.AI_RECAP
+            activeSermon?.localVoiceFocusPath != null -> SermonTrackSelection.VOICE_FOCUS
+            else -> SermonTrackSelection.ORIGINAL
+        }
+        mutableStateOf(defaultChoice)
+    }
+    var activeTimestampSec by remember(activeSermon?.id) { mutableStateOf<Int?>(null) }
+    var pendingSeekMs by remember(activeSermon?.id) { mutableStateOf<Long?>(null) }
 
     DisposableEffect(player) {
         onDispose { player.release() }
@@ -167,9 +202,12 @@ internal fun SermonCompanionScreen(
     }
 
     fun resolveTrackPath(sermon: SavedSermonRecord, choice: SermonTrackSelection): String? = when (choice) {
-        SermonTrackSelection.AI_RECAP -> sermon.localRecapPath ?: sermon.localVoiceFocusPath ?: sermon.localOriginalPath
-        SermonTrackSelection.VOICE_FOCUS -> sermon.localVoiceFocusPath ?: sermon.localOriginalPath
-        SermonTrackSelection.ORIGINAL -> sermon.localOriginalPath
+        SermonTrackSelection.AI_RECAP -> sermon.localRecapPath
+            ?: sermon.localVoiceFocusPath
+            ?: sermon.localOriginalPath.takeIf { it.isNotBlank() }
+        SermonTrackSelection.VOICE_FOCUS -> sermon.localVoiceFocusPath
+            ?: sermon.localOriginalPath.takeIf { it.isNotBlank() }
+        SermonTrackSelection.ORIGINAL -> sermon.localOriginalPath.takeIf { it.isNotBlank() }
     }
 
     fun playTrackAt(sermon: SavedSermonRecord, choice: SermonTrackSelection, seekSeconds: Int? = null) {
@@ -202,22 +240,38 @@ internal fun SermonCompanionScreen(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = {
-                    player.stop()
-                    onBack()
-                }) {
+                IconButton(
+                    onClick = {
+                        player.stop()
+                        if (!showLibrary && sermons.isNotEmpty()) {
+                            showLibrary = true
+                        } else {
+                            onBack()
+                        }
+                    },
+                    modifier = Modifier.testTag("sermon_header_back_btn"),
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = if (!showLibrary && sermons.isNotEmpty()) "All Sermons" else "Back",
                         tint = gold,
                     )
                 }
-                Text(
-                    text = "Sermon Companion",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column {
+                    Text(
+                        text = if (showLibrary) "Saved Sermons" else "Sermon Details",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (!showLibrary && sermons.isNotEmpty()) {
+                        Text(
+                            text = "Tap back for all ${sermons.size} saved recordings",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                }
             }
             Button(
                 onClick = {
@@ -275,8 +329,7 @@ internal fun SermonCompanionScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val activeSermon = selectedSermon ?: sermons.firstOrNull()
-        if (activeSermon == null) {
+        if (sermons.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -292,7 +345,7 @@ internal fun SermonCompanionScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Record discreetly in Sanctuary Dim Mode. BibleBible automatically skips worship songs, normalizes volume to -19 LUFS, creates a max 2-minute AI Studio Recap, and timestamps every Bible verse heard.",
+                        text = "Record discreetly in Sanctuary Dim Mode while following along in Scripture. BibleBible keeps recordings private on this phone, skips worship songs, normalizes speech to -19 LUFS, and builds a 2m AI recap.",
                         color = Color(0xFFCBD5E1),
                         fontSize = 13.5.sp,
                         lineHeight = 20.sp,
@@ -307,44 +360,203 @@ internal fun SermonCompanionScreen(
                     }
                 }
             }
-        } else {
+        } else if (showLibrary || activeSermon == null) {
+            val totalMbText = formatMegabytes(SermonRepository.totalLocalStorageBytes())
             LazyColumn(
                 contentPadding = PaddingValues(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("saved_sermons_library_list"),
             ) {
-                if (sermons.size > 1) {
-                    item {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF132238),
+                        border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         ) {
-                            sermons.take(4).forEach { s ->
-                                val picked = s.id == activeSermon.id
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (picked) Color(0x28FBD38D) else Color(0xFF0E1A2C),
-                                    border = BorderStroke(1.dp, if (picked) gold else Color(0x22FFFFFF)),
-                                    modifier = Modifier.weight(1f).clickable {
-                                        player.stop()
-                                        selectedSermon = s
-                                    },
-                                ) {
-                                    Text(
-                                        text = s.title,
-                                        color = if (picked) gold else Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "${sermons.size} recording${if (sermons.size == 1) "" else "s"} on this device",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "$totalMbText · Private",
+                                color = gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
 
+                items(sermons, key = { it.id }) { item ->
+                    val itemBytes = SermonRepository.sermonStorageBytes(item)
+                    val isRecovered = item.id.startsWith("recovered_")
+                    val statusLabel = when {
+                        item.localRecapPath != null || (!item.pendingCloudSync && item.lastSyncError.isNullOrBlank()) -> "AI Ready"
+                        !item.cloudBackupUri.isNullOrBlank() -> "Backed Up"
+                        isRecovered -> "Recovered"
+                        else -> "Saved Locally"
+                    }
+                    val statusColor = when (statusLabel) {
+                        "AI Ready" -> green
+                        "Backed Up" -> gold
+                        else -> coral
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF1A2A3E),
+                        border = BorderStroke(1.dp, Color(0x33FBD38D)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                player.stop()
+                                selectedSermon = item
+                                showLibrary = false
+                            }
+                            .testTag("saved_sermon_card_${item.id}"),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(14.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    color = Color.White,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = statusColor.copy(alpha = 0.16f),
+                                ) {
+                                    Text(
+                                        text = statusLabel,
+                                        color = statusColor,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+
+                            val metaParts = buildList {
+                                add(formatDurationHuman(item.originalDurationSec))
+                                if (itemBytes > 0L) add(formatMegabytes(itemBytes))
+                                if (item.scriptureTimestamps.isNotEmpty()) {
+                                    add("${item.scriptureTimestamps.size} scripture${if (item.scriptureTimestamps.size == 1) "" else "s"}")
+                                }
+                            }
+                            Text(
+                                text = metaParts.joinToString(" · "),
+                                color = gold,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+
+                            if (item.summary.isNotBlank()) {
+                                Text(
+                                    text = item.summary,
+                                    color = Color(0xFFCBD5E1),
+                                    fontSize = 12.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 18.sp,
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (item.pendingCloudSync || !item.lastSyncError.isNullOrBlank()) {
+                                    var retryingRow by remember(item.id) { mutableStateOf(false) }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = gold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = !retryingRow) {
+                                                retryingRow = true
+                                                scope.launch {
+                                                    val outcome = SermonRepository.retrySavedSermon(item)
+                                                    retryingRow = false
+                                                    when (outcome) {
+                                                        is SermonProcessOutcome.Success -> {
+                                                            selectedSermon = outcome.sermon
+                                                            showLibrary = false
+                                                        }
+                                                        is SermonProcessOutcome.SavedLocally -> {
+                                                            selectedSermon = outcome.sermon
+                                                        }
+                                                        else -> Unit
+                                                    }
+                                                }
+                                            },
+                                    ) {
+                                        Text(
+                                            text = if (retryingRow) "Syncing..." else "Retry Cloud Sync",
+                                            color = Color(0xFF09111E),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Open Recap & Audio",
+                                        color = gold,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Text(
+                                    text = "Delete",
+                                    color = coral,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            player.stop()
+                                            SermonRepository.deleteLocalSermon(item)
+                                            if (selectedSermon?.id == item.id) {
+                                                selectedSermon = SermonRepository.savedSermons.firstOrNull()
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("sermon_detail_view"),
+            ) {
                 // Sermon Overview & Track Switcher Card
                 item {
                     Surface(
@@ -423,89 +635,91 @@ internal fun SermonCompanionScreen(
                             }
 
                             // Track selection buttons
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                val availableTracks = listOfNotNull(
-                                    SermonTrackSelection.AI_RECAP.takeIf { activeSermon.localRecapPath != null },
-                                    SermonTrackSelection.VOICE_FOCUS.takeIf { activeSermon.localVoiceFocusPath != null },
-                                    SermonTrackSelection.ORIGINAL,
-                                )
-                                availableTracks.forEach { tr ->
-                                    val selected = tr == activeTrack
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (selected) gold else Color(0xFF0E1A2C),
-                                        modifier = Modifier.weight(1f).clickable {
-                                            playTrackAt(activeSermon, tr)
-                                        },
-                                    ) {
-                                        Text(
-                                            text = tr.label,
-                                            color = if (selected) Color(0xFF09111E) else Color(0xFFE2E8F0),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Playback bar using reusable PlatformChapterAudioPlayer
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF0E1A2C),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(12.dp),
+                            val availableTracks = listOfNotNull(
+                                SermonTrackSelection.AI_RECAP.takeIf { activeSermon.localRecapPath != null },
+                                SermonTrackSelection.VOICE_FOCUS.takeIf { activeSermon.localVoiceFocusPath != null },
+                                SermonTrackSelection.ORIGINAL.takeIf { activeSermon.localOriginalPath.isNotBlank() },
+                            )
+                            if (availableTracks.isNotEmpty()) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        val isPlaying = playbackState.status == ChapterAudioStatus.PLAYING
-                                        Text(
-                                            text = "${activeTrack.label} (-19 LUFS)",
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Button(
-                                            onClick = {
-                                                when (playbackState.status) {
-                                                    ChapterAudioStatus.PLAYING -> player.pause()
-                                                    ChapterAudioStatus.PAUSED -> player.resume()
-                                                    else -> playTrackAt(activeSermon, activeTrack)
-                                                }
+                                    availableTracks.forEach { tr ->
+                                        val selected = tr == activeTrack
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) gold else Color(0xFF0E1A2C),
+                                            modifier = Modifier.weight(1f).clickable {
+                                                playTrackAt(activeSermon, tr)
                                             },
-                                            shape = CircleShape,
-                                            colors = ButtonDefaults.buttonColors(backgroundColor = gold, contentColor = Color(0xFF09111E)),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                                            modifier = Modifier.testTag("sermon_audio_play_btn"),
                                         ) {
-                                            Text(if (isPlaying) "Pause" else "Play", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                            Text(
+                                                text = tr.label,
+                                                color = if (selected) Color(0xFF09111E) else Color(0xFFE2E8F0),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            )
                                         }
                                     }
-                                    val dur = playbackState.durationMs.coerceAtLeast(1L)
-                                    val pos = playbackState.positionMs.coerceIn(0L, dur)
-                                    if (playbackState.durationMs > 0L) {
-                                        Slider(
-                                            value = pos.toFloat() / dur.toFloat(),
-                                            onValueChange = { frac -> player.seekTo((frac * dur).toLong()) },
-                                            colors = SliderDefaults.colors(thumbColor = gold, activeTrackColor = gold),
-                                            modifier = Modifier.fillMaxWidth().height(20.dp),
-                                        )
-                                        Text(
-                                            text = "${formatMinSec((pos / 1000L).toInt())} / ${formatMinSec((dur / 1000L).toInt())}",
-                                            color = Color(0xFF94A3B8),
-                                            fontSize = 11.sp,
-                                        )
+                                }
+
+                                // Playback bar using reusable PlatformChapterAudioPlayer
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF0E1A2C),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(12.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            val isPlaying = playbackState.status == ChapterAudioStatus.PLAYING
+                                            Text(
+                                                text = "${activeTrack.label} (-19 LUFS)",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    when (playbackState.status) {
+                                                        ChapterAudioStatus.PLAYING -> player.pause()
+                                                        ChapterAudioStatus.PAUSED -> player.resume()
+                                                        else -> playTrackAt(activeSermon, activeTrack)
+                                                    }
+                                                },
+                                                shape = CircleShape,
+                                                colors = ButtonDefaults.buttonColors(backgroundColor = gold, contentColor = Color(0xFF09111E)),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                                modifier = Modifier.testTag("sermon_audio_play_btn"),
+                                            ) {
+                                                Text(if (isPlaying) "Pause" else "Play", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                            }
+                                        }
+                                        val dur = playbackState.durationMs.coerceAtLeast(1L)
+                                        val pos = playbackState.positionMs.coerceIn(0L, dur)
+                                        if (playbackState.durationMs > 0L) {
+                                            Slider(
+                                                value = pos.toFloat() / dur.toFloat(),
+                                                onValueChange = { frac -> player.seekTo((frac * dur).toLong()) },
+                                                colors = SliderDefaults.colors(thumbColor = gold, activeTrackColor = gold),
+                                                modifier = Modifier.fillMaxWidth().height(20.dp),
+                                            )
+                                            Text(
+                                                text = "${formatMinSec((pos / 1000L).toInt())} / ${formatMinSec((dur / 1000L).toInt())}",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 11.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -533,11 +747,11 @@ internal fun SermonCompanionScreen(
                     }
                 }
 
-                // Timestamped Scripture Links
+                // Timestamped Scripture Links (AI detected + Opened Live While Listening)
                 if (activeSermon.scriptureTimestamps.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Scriptures Heard in Sermon",
+                            text = "Scriptures Heard & Opened in Sermon",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
@@ -546,6 +760,10 @@ internal fun SermonCompanionScreen(
                     }
                     items(activeSermon.scriptureTimestamps) { ts ->
                         val isHighlighted = activeTimestampSec == ts.timestampSeconds
+                        val isReadLive = ts.contextSnippet.startsWith("Opened while listening", ignoreCase = true)
+                        val canPlaySeek = activeSermon.localVoiceFocusPath != null ||
+                            activeSermon.localOriginalPath.isNotBlank() ||
+                            activeSermon.localRecapPath != null
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = if (isHighlighted) Color(0x24FBD38D) else Color(0xFF132238),
@@ -561,12 +779,31 @@ internal fun SermonCompanionScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 ) {
-                                    Text(
-                                        text = "${ts.reference} · ${formatMinSec(ts.timestampSeconds)}",
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "${ts.reference} · ${formatMinSec(ts.timestampSeconds)}",
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        if (isReadLive) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color(0x28FBD38D),
+                                            ) {
+                                                Text(
+                                                    text = "Read Live",
+                                                    color = gold,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                     if (ts.contextSnippet.isNotBlank()) {
                                         Text(
                                             text = ts.contextSnippet,
@@ -578,25 +815,27 @@ internal fun SermonCompanionScreen(
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color(0x22FFFFFF),
-                                        modifier = Modifier.clickable {
-                                            val targetTrack = if (activeSermon.localVoiceFocusPath != null) {
-                                                SermonTrackSelection.VOICE_FOCUS
-                                            } else {
-                                                SermonTrackSelection.ORIGINAL
-                                            }
-                                            playTrackAt(activeSermon, targetTrack, ts.timestampSeconds)
-                                        },
-                                    ) {
-                                        Text(
-                                            text = "Hear ${formatMinSec(ts.timestampSeconds)}",
-                                            color = gold,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                        )
+                                    if (canPlaySeek) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0x22FFFFFF),
+                                            modifier = Modifier.clickable {
+                                                val targetTrack = when {
+                                                    activeSermon.localVoiceFocusPath != null -> SermonTrackSelection.VOICE_FOCUS
+                                                    activeSermon.localOriginalPath.isNotBlank() -> SermonTrackSelection.ORIGINAL
+                                                    else -> SermonTrackSelection.AI_RECAP
+                                                }
+                                                playTrackAt(activeSermon, targetTrack, ts.timestampSeconds)
+                                            },
+                                        ) {
+                                            Text(
+                                                text = "Hear ${formatMinSec(ts.timestampSeconds)}",
+                                                color = gold,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                            )
+                                        }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
@@ -647,7 +886,7 @@ internal fun SermonCompanionScreen(
                                 )
                                 activeSermon.gateDiagnostics.forEach { diag ->
                                     val badgeColor = when (diag.status) {
-                                        "PASS" -> Color(0xFF6EE7B7)
+                                        "PASS" -> green
                                         "RELAXED" -> gold
                                         else -> coral
                                     }
@@ -674,12 +913,43 @@ internal fun SermonCompanionScreen(
                     }
                 }
 
-                // Local File Deletion Control
+                // Storage Hygiene & Local File Deletion Controls
                 item {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
+                    val hasProcessedCopy = !activeSermon.localRecapPath.isNullOrBlank() ||
+                        !activeSermon.localVoiceFocusPath.isNullOrBlank() ||
+                        (activeSermon.summary.isNotBlank() && !activeSermon.pendingCloudSync)
+                    val rawBytes = activeSermon.localOriginalPath.takeIf { it.isNotBlank() }?.let {
+                        SermonRepository.recorder().fileByteCount(it)
+                    } ?: 0L
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp),
                     ) {
+                        if (hasProcessedCopy && activeSermon.localOriginalPath.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    player.stop()
+                                    SermonRepository.deleteRawAudioOnly(activeSermon)
+                                    selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, Color(0x44FBD38D)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sermon_free_raw_btn"),
+                            ) {
+                                val sizeLabel = if (rawBytes > 0L) " (${formatMegabytes(rawBytes)})" else ""
+                                Text(
+                                    text = "Free Up Raw Audio$sizeLabel",
+                                    color = gold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
                         Text(
                             text = "Delete Local Recording from Device",
                             color = coral,
@@ -689,6 +959,7 @@ internal fun SermonCompanionScreen(
                                 player.stop()
                                 SermonRepository.deleteLocalSermon(activeSermon)
                                 selectedSermon = SermonRepository.savedSermons.firstOrNull()
+                                showLibrary = true
                             },
                         )
                     }
@@ -696,4 +967,18 @@ internal fun SermonCompanionScreen(
             }
         }
     }
+}
+
+private fun formatDurationHuman(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val mins = safe / 60
+    val rem = safe % 60
+    return if (mins > 0) "${mins}m ${rem.toString().padStart(2, '0')}s" else "${rem}s"
+}
+
+private fun formatMegabytes(bytes: Long): String {
+    val tenths = ((bytes.coerceAtLeast(0L) * 10L) / (1024L * 1024L))
+    val whole = tenths / 10L
+    val frac = tenths % 10L
+    return "$whole.$frac MB"
 }

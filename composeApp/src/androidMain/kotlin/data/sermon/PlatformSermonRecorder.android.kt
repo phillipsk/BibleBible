@@ -77,6 +77,7 @@ internal actual class PlatformSermonRecorder actual constructor() {
 
     actual fun startRecording(sermonId: String): Result<String> = runCatching {
         cancelRecording()
+        runCatching { SermonRecordingForegroundService.start(DriverFactory.context) }
         val outFile = File(sermonsDir(), "$sermonId.m4a")
         val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(DriverFactory.context)
@@ -84,17 +85,23 @@ internal actual class PlatformSermonRecorder actual constructor() {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
-        recorder.apply {
-            // VOICE_RECOGNITION engages directional speech focus and hardware wind/rumble filtering
-            setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioSamplingRate(48_000)
-            setAudioChannels(1)
-            setAudioEncodingBitRate(48_000)
-            setOutputFile(outFile.absolutePath)
-            prepare()
-            start()
+        try {
+            recorder.apply {
+                // MIC avoids aggressive close-talk VOICE_RECOGNITION noise gating on far-field pews; DeepFilterNet3 handles de-reverb server-side.
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(48_000)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(48_000)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+                start()
+            }
+        } catch (t: Throwable) {
+            runCatching { recorder.release() }
+            runCatching { SermonRecordingForegroundService.stop(DriverFactory.context) }
+            throw t
         }
         mediaRecorder = recorder
         currentFile = outFile
@@ -106,10 +113,14 @@ internal actual class PlatformSermonRecorder actual constructor() {
         val recorder = mediaRecorder ?: throw IllegalStateException("No active recording.")
         val file = currentFile ?: throw IllegalStateException("Missing recording output file.")
         val elapsedSec = ((currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(1L)
-        runCatching { recorder.stop() }
-        runCatching { recorder.release() }
-        mediaRecorder = null
-        currentFile = null
+        try {
+            runCatching { recorder.stop() }
+            runCatching { recorder.release() }
+        } finally {
+            mediaRecorder = null
+            currentFile = null
+            runCatching { SermonRecordingForegroundService.stop(DriverFactory.context) }
+        }
         RecordedSermonFile(
             filePath = file.absolutePath,
             fileName = file.name,
@@ -120,13 +131,17 @@ internal actual class PlatformSermonRecorder actual constructor() {
     }
 
     actual fun cancelRecording() {
-        mediaRecorder?.let { rec ->
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
+        try {
+            mediaRecorder?.let { rec ->
+                runCatching { rec.stop() }
+                runCatching { rec.release() }
+            }
+        } finally {
+            mediaRecorder = null
+            currentFile?.let { runCatching { it.delete() } }
+            currentFile = null
+            runCatching { SermonRecordingForegroundService.stop(DriverFactory.context) }
         }
-        mediaRecorder = null
-        currentFile?.let { runCatching { it.delete() } }
-        currentFile = null
     }
 
     actual fun currentAmplitude(): Float {
@@ -148,4 +163,21 @@ internal actual class PlatformSermonRecorder actual constructor() {
     actual fun deleteLocalFile(path: String) {
         runCatching { File(path).takeIf { it.isFile }?.delete() }
     }
+
+    actual fun listLocalSermonFiles(): List<LocalSermonFileInfo> = runCatching {
+        sermonsDir().listFiles()
+            ?.filter { it.isFile }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map { f ->
+                LocalSermonFileInfo(
+                    filePath = f.absolutePath,
+                    fileName = f.name,
+                    byteCount = f.length(),
+                    lastModifiedMs = f.lastModified(),
+                )
+            }.orEmpty()
+    }.getOrDefault(emptyList())
+
+    actual fun fileByteCount(path: String): Long =
+        runCatching { File(path).takeIf { it.isFile }?.length() ?: 0L }.getOrDefault(0L)
 }

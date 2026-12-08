@@ -20,6 +20,7 @@ import data.notifications.ScriptureDeepLink
 import data.notifications.bookNumberForUsfm
 import data.notifications.usfmForBookNumber
 import data.plans.ActivePlanReadingContext
+import data.sermon.SermonRecordingController
 import data.sermon.SermonScriptureTimestampDto
 import data.shorts.platformShortsPrefsBacking
 import email.kevinphillips.biblebible.BuildKonfig
@@ -523,7 +524,7 @@ internal object BibleState {
     internal fun updateSelectedChapter(chapter: String? = null) {
         Napier.v("updateSelectedChapter: $chapter", tag = "BB2452")
         val resolved = chapter ?: "${selectedBook.bookId}.1"
-        val resolvedChapterNum = resolved.substringAfter('.').toIntOrNull()
+        val resolvedChapterNum = resolved.substringAfter('.', missingDelimiterValue = "").toIntOrNull()
         if (highlightedVerseBookId != null &&
             (!highlightedVerseBookId.equals(selectedBook.bookId, ignoreCase = true) ||
                 (resolvedChapterNum != null && highlightedVerseChapter != resolvedChapterNum))
@@ -531,6 +532,25 @@ internal object BibleState {
             clearHighlightedVerse()
         }
         selectedChapter = resolved
+        if (!showHomePage && !showSermonCompanion && !showReadingPlans && !showBiblicalShorts) {
+            recordBrowsedSermonChapter(selectedBook, resolvedChapterNum ?: 1)
+        }
+    }
+
+    internal fun recordBrowsedSermonChapter(
+        book: BookData = selectedBook,
+        chapter: Int = selectedChapter.substringAfter('.', missingDelimiterValue = "").toIntOrNull() ?: 1,
+        verseStart: Int = 1,
+    ) {
+        if (!SermonRecordingController.isRecording) return
+        val usfm = book.bookId.ifBlank { return }
+        val displayName = book.name?.takeIf { it.isNotBlank() } ?: book.cleanedName ?: usfm
+        SermonRecordingController.recordBrowsedScripture(
+            bookUsfm = usfm,
+            bookName = displayName,
+            chapter = chapter.coerceAtLeast(1),
+            verseStart = verseStart,
+        )
     }
 
     fun updateSelectedBook(newBook: BookData) {
@@ -577,6 +597,7 @@ internal object BibleState {
         }
         showHomePage = false
         navigationGeneration += 1
+        recordBrowsedSermonChapter(book, chapter)
     }
 
     internal fun discardReadingLocation() {
@@ -615,6 +636,20 @@ internal object BibleState {
                 version = version,
                 verses = cleanVerses,
             )
+        }
+        val activeChapter = bibleChapter
+        if (activeChapter?.bookId != null &&
+            activeChapter.chapterId != null &&
+            !showHomePage &&
+            !showSermonCompanion &&
+            !showReadingPlans &&
+            !showBiblicalShorts
+        ) {
+            val usfm = usfmForBookNumber(activeChapter.bookId) ?: selectedBook.bookId
+            if (usfm.isNotBlank()) {
+                val targetBook = resolveBookData(bookId = usfm, bookNumber = activeChapter.bookId)
+                recordBrowsedSermonChapter(targetBook, activeChapter.chapterId)
+            }
         }
     }
 
@@ -725,6 +760,15 @@ internal object BibleState {
         returnToSermonsOnBack = false
         showHomePage = true
         ReadingSession.goHome()
+    }
+
+    internal fun minimizeSermonRecorderToHome() {
+        showSermonCompanion = false
+        openSermonRecorderOnEntry = false
+        returnToSermonsOnBack = false
+        showHomePage = true
+        ReadingSession.goHome()
+        AnalyticsTracker.track("sermon_recorder_minimized_to_bible", "sermons")
     }
 
     fun openSignIn(reason: String? = null) {

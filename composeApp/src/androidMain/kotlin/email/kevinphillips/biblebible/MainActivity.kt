@@ -26,6 +26,7 @@ import data.notifications.AndroidNotificationPermissionHost
 import data.notifications.VotdNotificationController
 import data.notifications.parseVotdNotificationPayload
 import data.sermon.AndroidAudioPermissionHost
+import data.sermon.SermonRecordingForegroundService
 import email.kevinphillips.biblebible.cache.DriverFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +126,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent?.getBooleanExtra(SermonRecordingForegroundService.EXTRA_OPEN_SERMON_RECORDER, false) == true) {
+            BibleState.openSermonCompanion(startRecorder = true)
+            return
+        }
         if (launchIntent?.getBooleanExtra("auto_demo", false) == true) {
             BibleState.showBiblicalShorts = false
             BibleState.showHomePage = true

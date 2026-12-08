@@ -7,13 +7,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +32,95 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import data.sermon.SermonRecordingController
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun ActiveSermonRecordingBar(
+    onOpenRecorder: () -> Unit,
+    onStopNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!SermonRecordingController.isRecording) return
+
+    var elapsedSec by remember { mutableStateOf(SermonRecordingController.currentElapsedSec()) }
+    LaunchedEffect(SermonRecordingController.isRecording, SermonRecordingController.startedAtMs) {
+        while (SermonRecordingController.isRecording) {
+            elapsedSec = SermonRecordingController.currentElapsedSec()
+            delay(500L)
+        }
+    }
+
+    val gold = Color(0xFFFBD38D)
+    val coral = Color(0xFFF48B8B)
+    val verseCount = SermonRecordingController.browsedScriptures.size
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xF0101D30),
+        border = BorderStroke(1.2.dp, coral.copy(alpha = 0.72f)),
+        elevation = 8.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onOpenRecorder)
+            .testTag("active_sermon_recording_bar"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(coral),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "REC ${formatMinSec(elapsedSec)}" +
+                            if (verseCount > 0) " · $verseCount scripture${if (verseCount == 1) "" else "s"} synced" else "",
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Tap to return to Sanctuary Recorder",
+                        color = gold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = coral,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onStopNow)
+                    .testTag("active_sermon_stop_btn"),
+            ) {
+                Text(
+                    text = "Stop",
+                    color = Color(0xFF09111E),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SundayServiceCompanionBanner(
@@ -101,6 +198,7 @@ internal fun HomeBlendActionStrip(
     onOpenPlans: () -> Unit,
     onOpenWords: () -> Unit,
     onOpenSermons: () -> Unit,
+    savedSermonCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     if (!showPlans && !showWords && !showSermons) return
@@ -133,6 +231,7 @@ internal fun HomeBlendActionStrip(
         if (showSermons) {
             BlendActionPill(
                 label = "Sermons",
+                badgeCount = savedSermonCount,
                 accent = true,
                 onClick = onOpenSermons,
                 tag = "home_blend_sermons_pill",
@@ -148,6 +247,7 @@ private fun BlendActionPill(
     accent: Boolean,
     onClick: () -> Unit,
     tag: String,
+    badgeCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val gold = Color(0xFFFBD38D)
@@ -161,8 +261,9 @@ private fun BlendActionPill(
             .clickable(onClick = onClick)
             .testTag(tag),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
         ) {
             Text(
@@ -173,6 +274,22 @@ private fun BlendActionPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (badgeCount > 0) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = gold,
+                    elevation = 0.dp,
+                ) {
+                    Text(
+                        text = badgeCount.toString(),
+                        color = Color(0xFF09111E),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
         }
     }
 }
