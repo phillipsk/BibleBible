@@ -14,6 +14,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
@@ -91,6 +92,17 @@ class SermonCompanionTest {
 
         val engine = MockEngine { request ->
             assertEquals(ProtectedEndpoints.sermonProcessPath(), request.url.encodedPath)
+            val binaryBody = assertIs<OutgoingContent.ByteArrayContent>(request.body)
+            assertEquals("audio/mp4", binaryBody.contentType?.withoutParameters()?.toString())
+            assertEquals(recorded.byteCount.toInt(), binaryBody.bytes().size)
+            assertEquals("test_pew_sermon.m4a", request.headers["X-Sermon-File-Name"])
+            assertEquals("1800", request.headers["X-Sermon-Duration-Sec"])
+            assertEquals("both", request.headers["X-Sermon-Output-Mode"])
+            val encodedBrowsed = assertNotNull(request.headers["X-Sermon-Browsed-Scriptures"])
+            val decodedBrowsed = Json.decodeFromString<List<SermonScriptureTimestampDto>>(
+                Base64.decode(encodedBrowsed).decodeToString()
+            )
+            assertEquals("PSA", decodedBrowsed.single().bookUsfm)
             respond(
                 Json.encodeToString(
                     SermonProcessResponseDto(
@@ -137,11 +149,27 @@ class SermonCompanionTest {
         val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
         SermonRepository.configureForTesting(store = store, httpClient = http, recorder = recorder)
 
-        val outcome = SermonRepository.processRecordedSermon(recorded, SermonOutputMode.BOTH)
+        val browsedOpening = listOf(
+            SermonScriptureTimestampDto(
+                reference = "Psalm 23",
+                bookUsfm = "PSA",
+                chapter = 23,
+                verseStart = 1,
+                verseEnd = 6,
+                timestampSeconds = 120,
+                contextSnippet = "Opened while listening",
+            )
+        )
+        val outcome = SermonRepository.processRecordedSermon(
+            recorded = recorded,
+            outputMode = SermonOutputMode.BOTH,
+            browsedScriptures = browsedOpening,
+        )
         val success = assertIs<SermonProcessOutcome.Success>(outcome)
         assertEquals("sermon-sunday-01", success.sermon.id)
-        assertEquals(1, success.sermon.scriptureTimestamps.size)
-        assertEquals(612, success.sermon.scriptureTimestamps.first().timestampSeconds)
+        assertEquals(2, success.sermon.scriptureTimestamps.size)
+        assertEquals(120, success.sermon.scriptureTimestamps.first().timestampSeconds)
+        assertEquals(612, success.sermon.scriptureTimestamps.last().timestampSeconds)
         val recapPath = assertNotNull(success.sermon.localRecapPath)
         val voicePath = assertNotNull(success.sermon.localVoiceFocusPath)
         cleanupPaths += recapPath
@@ -418,7 +446,8 @@ class SermonCompanionTest {
 
         val recovered = SermonRepository.savedSermons.firstOrNull { it.localOriginalPath == orphanPath }
         assertNotNull(recovered)
-        assertEquals("Recovered Local Recording", recovered.title)
+        assertTrue(recovered.title.contains(" · "))
+        assertFalse(isPlaceholderRecordingTitle(recovered.title))
         assertTrue(recovered.pendingCloudSync)
     }
 
@@ -585,5 +614,68 @@ class SermonCompanionTest {
         assertEquals(listOf("long-1"), SermonRepository.savedSermons.map { it.id })
         assertFalse(File(shortPath).exists())
         assertTrue(File(longPath).exists())
+    }
+
+    @Test
+    fun inferRecordingStartEpochMsAndFormatTitleUseLocalDeviceStartTime() {
+        // Sunday Dec 6, 2026 12:44 PM America/New_York (EST = UTC-5 -> 17:44:00Z)
+        val dec6Est1244Pm = Instant.parse("2026-12-06T17:44:00Z").toEpochMilliseconds()
+        val inferredFromFile = inferRecordingStartEpochMs(
+            filePath = "/var/mobile/sermons/sermon_${dec6Est1244Pm}.m4a",
+            fallbackEpochMs = dec6Est1244Pm + 2_086_000L,
+            durationSec = 2086L,
+        )
+        assertEquals(dec6Est1244Pm, inferredFromFile)
+        assertEquals(
+            "Sun, Dec 6 · 12:44 PM",
+            formatLocalRecordingStartTitle(inferredFromFile, TimeZone.of("America/New_York")),
+        )
+
+        // Falls back to shifting completion time backwards by duration when filename has no epoch
+        val shiftedFallback = inferRecordingStartEpochMs(
+            filePath = "/var/mobile/sermons/custom_pew_note.m4a",
+            fallbackEpochMs = dec6Est1244Pm + 120_000L,
+            durationSec = 120L,
+        )
+        assertEquals(dec6Est1244Pm, shiftedFallback)
+    }
+
+    @Test
+    fun loadLocalSermonsMigratesLegacyDurationAndPlaceholderTitles() {
+        val startMs = Instant.parse("2026-12-06T17:44:00Z").toEpochMilliseconds()
+        val legacyDurationTitleRow = SavedSermonRecord(
+            id = "local_legacy_1",
+            title = "Saved Church Recording (2086s)",
+            createdAt = startMs + 2_086_000L,
+            localOriginalPath = "/tmp/sermon_${startMs}.m4a",
+            localRecapPath = null,
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 2086,
+            spokenDurationSec = 2086,
+            musicSkippedSec = 0,
+            summary = "Saved on this device.",
+            keyTakeaway = "",
+            recapScript = "",
+            pendingCloudSync = true,
+        )
+        val legacyDebugRow = legacyDurationTitleRow.copy(
+            id = "debug_legacy_2",
+            title = "Debug Recording (45s)",
+            localOriginalPath = "/tmp/other_clip.m4a",
+            createdAt = startMs + 45_000L,
+            originalDurationSec = 45,
+        )
+        val store = InMemorySermonStore(listOf(legacyDurationTitleRow, legacyDebugRow))
+        SermonRepository.configureForTesting(store = store, httpClient = null, recorder = PlatformSermonRecorder())
+
+        val migrated1 = assertNotNull(SermonRepository.savedSermons.firstOrNull { it.id == "local_legacy_1" })
+        val migrated2 = assertNotNull(SermonRepository.savedSermons.firstOrNull { it.id == "debug_legacy_2" })
+        assertFalse(isPlaceholderRecordingTitle(migrated1.title))
+        assertFalse(isPlaceholderRecordingTitle(migrated2.title))
+        assertTrue(migrated1.title.contains(" · "))
+        assertTrue(migrated2.title.contains(" · "))
+        assertEquals(startMs, migrated1.createdAt)
+        assertEquals(startMs, migrated2.createdAt)
     }
 }

@@ -292,11 +292,23 @@ internal object SermonRepository {
             val healedOriginal = reanchorPath(rawRow.localOriginalPath).orEmpty()
             val healedRecap = reanchorPath(rawRow.localRecapPath)
             val healedFocus = reanchorPath(rawRow.localVoiceFocusPath)
+            val startMs = inferRecordingStartEpochMs(
+                filePath = healedOriginal,
+                fallbackEpochMs = rawRow.createdAt,
+                durationSec = rawRow.originalDurationSec.toLong(),
+            )
+            val shouldNormalizeTitle = isPlaceholderRecordingTitle(rawRow.title)
+            val healedTitle = if (shouldNormalizeTitle) formatLocalRecordingStartTitle(startMs) else rawRow.title
+            val healedCreatedAt = if (shouldNormalizeTitle) startMs else rawRow.createdAt
             val row = if (healedOriginal != rawRow.localOriginalPath ||
                 healedRecap != rawRow.localRecapPath ||
-                healedFocus != rawRow.localVoiceFocusPath
+                healedFocus != rawRow.localVoiceFocusPath ||
+                healedTitle != rawRow.title ||
+                healedCreatedAt != rawRow.createdAt
             ) {
                 rawRow.copy(
+                    title = healedTitle,
+                    createdAt = healedCreatedAt,
                     localOriginalPath = healedOriginal,
                     localRecapPath = healedRecap,
                     localVoiceFocusPath = healedFocus,
@@ -364,10 +376,15 @@ internal object SermonRepository {
                 val recoveredId = "recovered_$baseId"
                 if (storedRows.none { it.id == recoveredId || it.localOriginalPath == info.filePath }) {
                     val estDurationSec = (info.byteCount / 6000L).toInt().coerceAtLeast(1)
+                    val startMs = inferRecordingStartEpochMs(
+                        filePath = info.filePath,
+                        fallbackEpochMs = info.lastModifiedMs.takeIf { it > 0L } ?: currentTimeMillis(),
+                        durationSec = estDurationSec.toLong(),
+                    )
                     val recovered = SavedSermonRecord(
                         id = recoveredId,
-                        title = "Recovered Local Recording",
-                        createdAt = info.lastModifiedMs.takeIf { it > 0L } ?: currentTimeMillis(),
+                        title = formatLocalRecordingStartTitle(startMs),
+                        createdAt = startMs,
                         localOriginalPath = info.filePath,
                         localRecapPath = null,
                         localVoiceFocusPath = null,
@@ -533,10 +550,21 @@ internal object SermonRepository {
             preservedBrowsed,
         )
         val draftId = existingRecord?.id ?: "local_${recorded.fileName.substringBeforeLast('.')}_${currentTimeMillis()}"
+        val resolvedStartMs = inferRecordingStartEpochMs(
+            filePath = recorded.filePath,
+            fallbackEpochMs = existingRecord?.createdAt?.takeIf { it > 0L } ?: currentTimeMillis(),
+            durationSec = recorded.durationSec,
+        )
+        val draftTitle = existingRecord?.title?.takeUnless { isPlaceholderRecordingTitle(it) }
+            ?: formatLocalRecordingStartTitle(resolvedStartMs)
         val baseDraft = SavedSermonRecord(
             id = draftId,
-            title = existingRecord?.title ?: "Saved Church Recording (${recorded.durationSec}s)",
-            createdAt = existingRecord?.createdAt ?: currentTimeMillis(),
+            title = draftTitle,
+            createdAt = if (existingRecord != null && !isPlaceholderRecordingTitle(existingRecord.title) && existingRecord.createdAt > 0L) {
+                existingRecord.createdAt
+            } else {
+                resolvedStartMs
+            },
             localOriginalPath = recorded.filePath,
             localRecapPath = existingRecord?.localRecapPath,
             localVoiceFocusPath = existingRecord?.localVoiceFocusPath,
@@ -580,18 +608,11 @@ internal object SermonRepository {
             val baseUrl = CloudSessionManager.configuredGatewayUrl
             val prefix = if ("://" in baseUrl) baseUrl else "https://$baseUrl"
             val endpoint = "$prefix${ProtectedEndpoints.sermonProcessPath()}"
-
-            val encodedAudio = withContext(Dispatchers.IO) { Base64.encode(audioBytes) }
-            val requestPayload = SermonProcessRequestDto(
-                fileName = recorded.fileName,
-                mimeType = recorded.mimeType,
-                durationSec = recorded.durationSec,
-                outputMode = outputMode.wireValue,
-                audioBase64 = encodedAudio,
-                deviceId = AnalyticsTracker.deviceId,
-                debugMode = DebugBuildFlag.isDebug,
-                browsedScriptures = preservedBrowsed,
-            )
+            val encodedBrowsedHeader = if (preservedBrowsed.isNotEmpty()) {
+                Base64.encode(sidecarJson.encodeToString(preservedBrowsed).encodeToByteArray())
+            } else {
+                null
+            }
 
             suspend fun persistFallback(
                 errMsg: String,
@@ -646,15 +667,22 @@ internal object SermonRepository {
                                 expectSuccess = false
                                 url(endpoint)
                                 timeout {
-                                    requestTimeoutMillis = 180_000L
-                                    socketTimeoutMillis = 180_000L
+                                    requestTimeoutMillis = 240_000L
+                                    socketTimeoutMillis = 240_000L
                                     connectTimeoutMillis = 30_000L
                                 }
                                 header(HttpHeaders.Authorization, "Bearer $token")
                                 header(ProtectedEndpoints.headerClientPlatform(), getPlatformName())
                                 header(ProtectedEndpoints.headerClientDeviceId(), AnalyticsTracker.deviceId)
-                                contentType(ContentType.Application.Json)
-                                setBody(requestPayload)
+                                header("X-Sermon-File-Name", recorded.fileName)
+                                header("X-Sermon-Duration-Sec", recorded.durationSec.toString())
+                                header("X-Sermon-Output-Mode", outputMode.wireValue)
+                                if (DebugBuildFlag.isDebug) {
+                                    header("X-Sermon-Debug-Mode", "true")
+                                }
+                                encodedBrowsedHeader?.let { header("X-Sermon-Browsed-Scriptures", it) }
+                                contentType(runCatching { ContentType.parse(recorded.mimeType) }.getOrDefault(ContentType("audio", "mp4")))
+                                setBody(audioBytes)
                             }
                         }
                     } finally {
@@ -715,9 +743,11 @@ internal object SermonRepository {
                         rec.writeLocalAudioBytes("${dto.sermonId}_voice_focus.mp3", Base64.decode(b64))
                     }
                 }
+                val resolvedTitle = dto.title.takeUnless { isPlaceholderRecordingTitle(it) }
+                    ?: formatLocalRecordingStartTitle(baseDraft.createdAt)
                 val saved = SavedSermonRecord(
                     id = dto.sermonId,
-                    title = dto.title,
+                    title = resolvedTitle,
                     createdAt = baseDraft.createdAt,
                     localOriginalPath = recorded.filePath,
                     localRecapPath = recapPath,

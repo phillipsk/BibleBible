@@ -61,6 +61,7 @@ import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import data.sermon.SermonScriptureTimestampDto
 import data.sermon.StoppedSermonCapture
+import data.sermon.formatLocalRecordingStartTitle
 import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -608,7 +609,11 @@ internal fun SermonCompanionScreen(
                                 }
                             }
 
+                            val startTimeLabel = formatLocalRecordingStartTitle(item.createdAt)
                             val metaParts = buildList {
+                                if (!item.title.equals(startTimeLabel, ignoreCase = true)) {
+                                    add(startTimeLabel)
+                                }
                                 add(formatDurationHuman(item.originalDurationSec))
                                 if (itemBytes > 0L) add(formatMegabytes(itemBytes))
                                 if (item.scriptureTimestamps.isNotEmpty()) {
@@ -630,6 +635,17 @@ internal fun SermonCompanionScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     lineHeight = 18.sp,
+                                )
+                            }
+
+                            if (!isAiReady && !item.lastSyncError.isNullOrBlank()) {
+                                Text(
+                                    text = "Last Sync Issue: ${item.lastSyncError}",
+                                    color = coral,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 16.sp,
                                 )
                             }
 
@@ -661,8 +677,23 @@ internal fun SermonCompanionScreen(
                                                     }
                                                     is SermonProcessOutcome.SavedLocally -> {
                                                         selectedSermon = outcome.sermon
+                                                        showLibrary = false
                                                     }
-                                                    else -> Unit
+                                                    is SermonProcessOutcome.QuotaExceeded -> {
+                                                        selectedSermon = outcome.savedSermon ?: item
+                                                        showLibrary = false
+                                                        if (outcome.requiresSignInUpgrade && !isSignedIn) {
+                                                            onRequestSignIn(outcome.message)
+                                                        }
+                                                    }
+                                                    is SermonProcessOutcome.NonSermonRejected -> {
+                                                        selectedSermon = outcome.savedSermon ?: item
+                                                        showLibrary = false
+                                                    }
+                                                    is SermonProcessOutcome.Error -> {
+                                                        selectedSermon = outcome.savedSermon ?: item
+                                                        showLibrary = false
+                                                    }
                                                 }
                                             }
                                         },
@@ -761,8 +792,10 @@ internal fun SermonCompanionScreen(
                                 !activeSermon.cloudBackupUri.isNullOrBlank() -> "Backed up to GCS · Needs AI Sync"
                                 else -> "Stored on device · Needs AI Sync"
                             }
+                            val startTimeLabel = formatLocalRecordingStartTitle(activeSermon.createdAt)
                             Text(
                                 text = listOfNotNull(
+                                    startTimeLabel.takeUnless { activeSermon.title.equals(it, ignoreCase = true) },
                                     formatDurationHuman(activeSermon.originalDurationSec),
                                     if (activeSermon.musicSkippedSec > 0) "${(activeSermon.musicSkippedSec / 60)}m music skipped" else null,
                                     engineBadge,

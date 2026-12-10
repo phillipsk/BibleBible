@@ -1,7 +1,80 @@
 package data.sermon
 
+import email.kevinphillips.biblebible.cache.getUserTimeZone
+import kotlin.time.Instant
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.Month
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+private val SERMON_FILENAME_EPOCH_REGEX = Regex("""sermon_(\d{13})\b""")
+private val LEGACY_PLACEHOLDER_TITLE_REGEX = Regex(
+    """^(?:recovered local recording|saved church recording(?:\s*\(\d+s\))?|debug recording(?:\s*\(\d+s\))?)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun isPlaceholderRecordingTitle(title: String): Boolean {
+    val clean = title.trim()
+    return clean.isEmpty() || LEGACY_PLACEHOLDER_TITLE_REGEX.matches(clean)
+}
+
+internal fun inferRecordingStartEpochMs(
+    filePath: String,
+    fallbackEpochMs: Long,
+    durationSec: Long = 0L,
+): Long {
+    val fileName = filePath.substringAfterLast('/', filePath)
+    val match = SERMON_FILENAME_EPOCH_REGEX.find(fileName)
+    val parsed = match?.groupValues?.getOrNull(1)?.toLongOrNull()
+    if (parsed != null && parsed > 1_000_000_000_000L) {
+        return parsed
+    }
+    if (fallbackEpochMs > 0L && durationSec > 0L) {
+        val shifted = fallbackEpochMs - durationSec * 1000L
+        if (shifted > 0L) return shifted
+    }
+    return fallbackEpochMs.coerceAtLeast(1L)
+}
+
+internal fun formatLocalRecordingStartTitle(
+    startEpochMs: Long,
+    timeZone: TimeZone = getUserTimeZone(),
+): String {
+    val dt = Instant.fromEpochMilliseconds(startEpochMs.coerceAtLeast(0L)).toLocalDateTime(timeZone)
+    val dayShort = when (dt.dayOfWeek) {
+        DayOfWeek.MONDAY -> "Mon"
+        DayOfWeek.TUESDAY -> "Tue"
+        DayOfWeek.WEDNESDAY -> "Wed"
+        DayOfWeek.THURSDAY -> "Thu"
+        DayOfWeek.FRIDAY -> "Fri"
+        DayOfWeek.SATURDAY -> "Sat"
+        DayOfWeek.SUNDAY -> "Sun"
+    }
+    val monthShort = when (dt.month) {
+        Month.JANUARY -> "Jan"
+        Month.FEBRUARY -> "Feb"
+        Month.MARCH -> "Mar"
+        Month.APRIL -> "Apr"
+        Month.MAY -> "May"
+        Month.JUNE -> "Jun"
+        Month.JULY -> "Jul"
+        Month.AUGUST -> "Aug"
+        Month.SEPTEMBER -> "Sep"
+        Month.OCTOBER -> "Oct"
+        Month.NOVEMBER -> "Nov"
+        Month.DECEMBER -> "Dec"
+    }
+    val hour24 = dt.hour
+    val amPm = if (hour24 < 12) "AM" else "PM"
+    val hour12 = when (val mod = hour24 % 12) {
+        0 -> 12
+        else -> mod
+    }
+    val minPadded = dt.minute.toString().padStart(2, '0')
+    return "$dayShort, $monthShort ${dt.date.day} · $hour12:$minPadded $amPm"
+}
 
 internal enum class SermonOutputMode(val wireValue: String, val label: String) {
     BOTH("both", "Both (AI Recap + DeepFilterNet3)"),
