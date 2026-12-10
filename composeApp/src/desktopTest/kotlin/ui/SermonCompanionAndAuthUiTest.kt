@@ -7,9 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import data.auth.AuthRepository
@@ -689,6 +692,58 @@ class SermonCompanionAndAuthUiTest {
             assertTrue(openSignInCalled)
             assertFalse(drawerVisible)
         }
+    }
+
+    @Test
+    fun profileDrawerStaysFlushWithEdgesAndDismissesOnScrimTap() = runComposeUiTest {
+        var drawerVisible by mutableStateOf(true)
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(412.dp, 720.dp)) {
+                    ProfileDrawerOverlay(
+                        visible = drawerVisible,
+                        user = AuthUser(
+                            uid = "uid-kp-2",
+                            email = "phillipskevin386@gmail.com",
+                            displayName = "Kevin Phillips",
+                            providers = listOf("apple.com"),
+                        ),
+                        onOpenSignIn = {},
+                        onOpenSermons = {},
+                        onSignedOut = {},
+                        onAccountDeleted = {},
+                        onDismissRequest = { drawerVisible = false },
+                    )
+                }
+            }
+        }
+
+        onNodeWithTag("profile_drawer").assertIsDisplayed()
+        val scrimBounds = onNodeWithTag("profile_drawer_scrim").getUnclippedBoundsInRoot()
+        val bounds = onNodeWithTag("profile_drawer").getUnclippedBoundsInRoot()
+        assertEquals(0.dp, bounds.left)
+        assertEquals(0.dp, bounds.top)
+        assertEquals(720.dp, bounds.bottom)
+        assertEquals(scrimBounds.bottom, bounds.bottom)
+        assertTrue(bounds.right in 309.5.dp..310.5.dp, "Expected right edge near 310.dp, got ${bounds.right}")
+
+        onNodeWithTag("profile_drawer_edge_divider", useUnmergedTree = true).assertIsDisplayed()
+        val dividerBounds = onNodeWithTag("profile_drawer_edge_divider", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            dividerBounds.right in (bounds.right - 2.dp)..(bounds.right + 1.dp),
+            "Expected divider at right edge ${bounds.right}, got ${dividerBounds.right}",
+        )
+        assertTrue(
+            (dividerBounds.right - dividerBounds.left) <= 2.dp,
+            "Expected hairline divider width <= 2.dp, got ${dividerBounds.right - dividerBounds.left}",
+        )
+
+        onNodeWithTag("profile_drawer_scrim").performTouchInput {
+            click(Offset(width * 0.92f, height * 0.5f))
+        }
+        waitUntil(timeoutMillis = 3000) { !drawerVisible }
+        onNodeWithTag("profile_drawer").assertDoesNotExist()
     }
 
     @Test

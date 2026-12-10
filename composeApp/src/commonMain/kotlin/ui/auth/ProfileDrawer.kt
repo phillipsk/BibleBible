@@ -1,6 +1,8 @@
 package ui.auth
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,7 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,8 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +76,7 @@ import data.sermon.SermonDebugOptions
 import data.sermon.SermonRepository
 import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -102,14 +108,18 @@ internal fun ProfileDrawerOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(200)),
-        exit = fadeOut(tween(180)),
+        enter = EnterTransition.None,
+        exit = ExitTransition.None,
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .animateEnterExit(
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(180)),
+                    )
                     .background(Color(0xAA040914))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -121,15 +131,26 @@ internal fun ProfileDrawerOverlay(
             )
 
             Surface(
-                shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                shape = RectangleShape,
                 color = drawerBg,
-                border = BorderStroke(1.dp, Color(0x44FBD38D)),
-                elevation = 20.dp,
+                elevation = 16.dp,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .animateEnterExit(
+                        enter = slideInHorizontally(animationSpec = tween(220)) { -it },
+                        exit = slideOutHorizontally(animationSpec = tween(180)) { -it },
+                    )
                     .fillMaxHeight()
-                    .fillMaxWidth(0.84f)
-                    .widthIn(max = 330.dp)
+                    .layout { measurable, constraints ->
+                        val targetWidth = minOf((constraints.maxWidth * 0.80f).roundToInt(), 310.dp.roundToPx())
+                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = targetWidth, maxWidth = targetWidth),
+                        )
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -137,15 +158,16 @@ internal fun ProfileDrawerOverlay(
                     )
                     .testTag("profile_drawer"),
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                    ) {
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -357,7 +379,7 @@ internal fun ProfileDrawerOverlay(
                             Text(text = statusMessage!!, color = coral, fontSize = 12.sp)
                         }
 
-                        Spacer(modifier = Modifier.weight(1f, fill = true))
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         if (confirmDelete) {
                             Surface(
@@ -562,6 +584,25 @@ internal fun ProfileDrawerOverlay(
                             DrawerSermonDebugCard(gold = gold, cardBg = cardBg)
                         }
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(vertical = 12.dp)
+                        .width(0.75.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.08f to Color(0x26FBD38D),
+                                0.92f to Color(0x26FBD38D),
+                                1f to Color.Transparent,
+                            ),
+                        )
+                        .testTag("profile_drawer_edge_divider"),
+                )
                 }
             }
         }

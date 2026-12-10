@@ -57,7 +57,7 @@ Back handling flows through `PlatformBackHandler`, dismissing in priority order:
 | `home_top_docked_sort_slot` | `ui/configs/home/HomeTopBar.kt` (visible when scrolled past heading) |
 | `study_heading_row` | `ui/BibleHomeScreen.kt` |
 | `book_sort_segmented_toggle` | Active `SortBibleBooksToggle` (inline at top of Home, or docked in top bar on scroll) |
-| `profile_drawer`, `profile_drawer_close_btn`, `profile_drawer_sign_in_btn`, `profile_drawer_sermons_btn` | `ui/auth/ProfileDrawer.kt` |
+| `profile_drawer`, `profile_drawer_close_btn`, `profile_drawer_edge_divider`, `profile_drawer_sign_in_btn`, `profile_drawer_sermons_btn` | `ui/auth/ProfileDrawer.kt` |
 | `account_sign_out_btn`, `account_delete_btn`, `account_sermon_debug_toggle` | `ui/auth/ProfileDrawer.kt` and `ui/auth/AccountScreen.kt` |
 | `sign_in_dialog`, `sign_in_email_input`, `sign_in_password_input`, `sign_in_password_visibility_toggle`, `sign_in_submit_btn`, `sign_in_apple_btn`, `sign_in_google_btn`, `sign_in_debug_skip_btn` | `ui/auth/SignInSheet.kt` |
 | `app_toast_banner` | `ui/CustomSnackbarHost.kt` |
