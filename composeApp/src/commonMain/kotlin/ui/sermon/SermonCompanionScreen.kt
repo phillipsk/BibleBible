@@ -55,11 +55,14 @@ import data.auth.AuthRepository
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
 import data.sermon.SavedSermonRecord
+import data.sermon.SermonAudioPlaybackController
+import data.sermon.SermonDebugOptions
 import data.sermon.SermonProcessOutcome
 import data.sermon.SermonProcessingStage
 import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import data.sermon.SermonScriptureTimestampDto
+import data.sermon.SermonTrackSelection
 import data.sermon.StoppedSermonCapture
 import data.sermon.formatLocalRecordingStartTitle
 import email.kevinphillips.biblebible.DebugBuildFlag
@@ -67,13 +70,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.GoldSpinningProgressIndicator
 import ui.audio.ChapterAudioStatus
-import ui.audio.rememberPlatformChapterAudioPlayer
-
-private enum class SermonTrackSelection(val label: String) {
-    AI_RECAP("AI Studio Recap"),
-    VOICE_FOCUS("DeepFilterNet3"),
-    ORIGINAL("Local Recording"),
-}
 
 @Composable
 internal fun SermonProcessingProgressCard(
@@ -187,15 +183,19 @@ internal fun SermonProcessingProgressCard(
 @Composable
 internal fun SermonCompanionScreen(
     startRecorderImmediately: Boolean = false,
+    initialSermonId: String? = null,
     onBack: () -> Unit,
     onMinimizeToBible: () -> Unit = onBack,
     onOpenScripture: (SermonScriptureTimestampDto) -> Unit,
     onRequestSignIn: (String?) -> Unit,
+    onOpenAccount: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val startInRecorder = startRecorderImmediately || SermonRecordingController.isRecording
     var showRecorder by remember(startRecorderImmediately) { mutableStateOf(startInRecorder) }
-    var showLibrary by remember(startRecorderImmediately) { mutableStateOf(!startInRecorder) }
+    var showLibrary by remember(startRecorderImmediately, initialSermonId) {
+        mutableStateOf(!startInRecorder && initialSermonId == null)
+    }
     var isProcessing by remember { mutableStateOf(false) }
     var recorderError by remember { mutableStateOf<String?>(null) }
     var selectedSermon by remember { mutableStateOf<SavedSermonRecord?>(null) }
@@ -218,6 +218,7 @@ internal fun SermonCompanionScreen(
             isProcessing = false
             when (outcome) {
                 is SermonProcessOutcome.Success -> {
+                    SermonAudioPlaybackController.syncUpdatedSermon(outcome.sermon)
                     showRecorder = false
                     showLibrary = false
                     selectedSermon = outcome.sermon
@@ -253,7 +254,12 @@ internal fun SermonCompanionScreen(
     LaunchedEffect(Unit) {
         SermonRepository.loadLocalSermons()
         SermonRepository.fetchQuota()
-        if (selectedSermon == null && !startInRecorder) {
+        if (initialSermonId != null && !startInRecorder) {
+            selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == initialSermonId }
+                ?: SermonAudioPlaybackController.activeSermon?.takeIf { it.id == initialSermonId }
+                ?: SermonRepository.savedSermons.firstOrNull()
+            showLibrary = false
+        } else if (selectedSermon == null && !startInRecorder) {
             selectedSermon = SermonRepository.savedSermons.firstOrNull()
         }
     }
@@ -291,56 +297,42 @@ internal fun SermonCompanionScreen(
     val gold = Color(0xFFFBD38D)
     val coral = Color(0xFFF48B8B)
     val green = Color(0xFF6EE7B7)
-    val player = rememberPlatformChapterAudioPlayer()
-    val playbackState by player.state.collectAsState()
+    val playbackState by SermonAudioPlaybackController.playbackState.collectAsState()
+    val playingSermon = SermonAudioPlaybackController.activeSermon
     val activeSermon = if (showLibrary) null else {
         selectedSermon?.let { picked -> sermons.firstOrNull { it.id == picked.id } ?: picked }
             ?: sermons.firstOrNull()
     }
-    var activeTrack by remember(activeSermon?.id, activeSermon?.localRecapPath, activeSermon?.localVoiceFocusPath) {
-        val defaultChoice = when {
-            activeSermon?.localRecapPath != null -> SermonTrackSelection.AI_RECAP
-            activeSermon?.localVoiceFocusPath != null -> SermonTrackSelection.VOICE_FOCUS
-            else -> SermonTrackSelection.ORIGINAL
+    var selectedTrackChoice by remember(activeSermon?.id, activeSermon?.localRecapPath, activeSermon?.localVoiceFocusPath) {
+        val defaultChoice = if (activeSermon != null &&
+            playingSermon?.id == activeSermon.id &&
+            SermonAudioPlaybackController.hasActiveSession
+        ) {
+            SermonAudioPlaybackController.activeTrack
+        } else if (activeSermon != null) {
+            SermonAudioPlaybackController.preferredTrackFor(activeSermon)
+        } else {
+            SermonTrackSelection.AI_RECAP
         }
         mutableStateOf(defaultChoice)
     }
-    var activeTimestampSec by remember(activeSermon?.id) { mutableStateOf<Int?>(null) }
-    var pendingSeekMs by remember(activeSermon?.id) { mutableStateOf<Long?>(null) }
-
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    val activeTrack = if (activeSermon != null &&
+        playingSermon?.id == activeSermon.id &&
+        SermonAudioPlaybackController.hasActiveSession
+    ) {
+        SermonAudioPlaybackController.activeTrack
+    } else {
+        selectedTrackChoice
     }
-
-    LaunchedEffect(playbackState.status, playbackState.durationMs, pendingSeekMs) {
-        val targetMs = pendingSeekMs ?: return@LaunchedEffect
-        val isReady = playbackState.status == ChapterAudioStatus.PLAYING || playbackState.durationMs > 0L
-        if (isReady) {
-            player.seekTo(targetMs)
-            pendingSeekMs = null
-        }
-    }
-
-    fun resolveTrackPath(sermon: SavedSermonRecord, choice: SermonTrackSelection): String? = when (choice) {
-        SermonTrackSelection.AI_RECAP -> sermon.localRecapPath
-            ?: sermon.localVoiceFocusPath
-            ?: sermon.localOriginalPath.takeIf { it.isNotBlank() }
-        SermonTrackSelection.VOICE_FOCUS -> sermon.localVoiceFocusPath
-            ?: sermon.localOriginalPath.takeIf { it.isNotBlank() }
-        SermonTrackSelection.ORIGINAL -> sermon.localOriginalPath.takeIf { it.isNotBlank() }
+    val activeTimestampSec = if (activeSermon != null && playingSermon?.id == activeSermon.id) {
+        SermonAudioPlaybackController.activeTimestampSec
+    } else {
+        null
     }
 
     fun playTrackAt(sermon: SavedSermonRecord, choice: SermonTrackSelection, seekSeconds: Int? = null) {
-        val path = resolveTrackPath(sermon, choice) ?: return
-        activeTrack = choice
-        player.play(path)
-        if (seekSeconds != null && seekSeconds > 0) {
-            activeTimestampSec = seekSeconds
-            pendingSeekMs = seekSeconds * 1000L
-        } else {
-            activeTimestampSec = null
-            pendingSeekMs = null
-        }
+        selectedTrackChoice = choice
+        SermonAudioPlaybackController.playTrack(sermon, choice, seekSeconds)
     }
 
     Column(
@@ -362,7 +354,6 @@ internal fun SermonCompanionScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
-                        player.stop()
                         if (!showLibrary && sermons.isNotEmpty()) {
                             showLibrary = true
                         } else {
@@ -395,7 +386,7 @@ internal fun SermonCompanionScreen(
             }
             Button(
                 onClick = {
-                    player.stop()
+                    SermonAudioPlaybackController.stop()
                     recorderError = null
                     showRecorder = true
                 },
@@ -418,8 +409,12 @@ internal fun SermonCompanionScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
-                .clickable(enabled = !isSignedIn) {
-                    onRequestSignIn("Sign in to unlock 3 AI Sermon recaps per week (1/day).")
+                .clickable(enabled = !isSignedIn || DebugBuildFlag.isDebug) {
+                    if (isSignedIn) {
+                        onOpenAccount()
+                    } else {
+                        onRequestSignIn("Sign in to unlock 3 AI Sermon recaps per week (1/day).")
+                    }
                 },
         ) {
             Row(
@@ -427,9 +422,9 @@ internal fun SermonCompanionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             ) {
-                val debugBypass = AuthRepository.debugAuthBypassEnabled
-                val quotaText = if (debugBypass) {
-                    "Debug Test Mode (Auth Skipped) · DeepFilterNet3 Live"
+                val debugModeActive = SermonDebugOptions.isEffectiveDebugMode
+                val quotaText = if (debugModeActive) {
+                    "Sermon Debug Mode ON (${if (isSignedIn) "Signed In" else "Guest"}) · Tap to configure"
                 } else if (quota != null) {
                     "${quota.remaining.thisWeek} of ${quota.limits.maxPerWeek} recaps left this week (${if (quota.isSignedIn) "Signed In" else "Guest Trial"})"
                 } else if (isSignedIn) {
@@ -445,6 +440,8 @@ internal fun SermonCompanionScreen(
                 )
                 if (!isSignedIn) {
                     Text("Sign In", color = gold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                } else if (DebugBuildFlag.isDebug) {
+                    Text("Debug", color = gold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -524,8 +521,13 @@ internal fun SermonCompanionScreen(
                             if (shortClipsCount > 0) {
                                 OutlinedButton(
                                     onClick = {
-                                        player.stop()
+                                        val activePlayingId = SermonAudioPlaybackController.activeSermon?.id
                                         SermonRepository.deleteShortClipsUnderSeconds(300)
+                                        if (activePlayingId != null &&
+                                            SermonRepository.savedSermons.none { it.id == activePlayingId }
+                                        ) {
+                                            SermonAudioPlaybackController.stop()
+                                        }
                                         selectedSermon = SermonRepository.savedSermons.firstOrNull()
                                     },
                                     shape = RoundedCornerShape(12.dp),
@@ -571,7 +573,6 @@ internal fun SermonCompanionScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .clickable {
-                                player.stop()
                                 selectedSermon = item
                                 showLibrary = false
                             }
@@ -672,6 +673,7 @@ internal fun SermonCompanionScreen(
                                                 retryingRow = false
                                                 when (outcome) {
                                                     is SermonProcessOutcome.Success -> {
+                                                        SermonAudioPlaybackController.syncUpdatedSermon(outcome.sermon)
                                                         selectedSermon = outcome.sermon
                                                         showLibrary = false
                                                     }
@@ -711,7 +713,6 @@ internal fun SermonCompanionScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = {
-                                            player.stop()
                                             selectedSermon = item
                                             showLibrary = false
                                         },
@@ -731,7 +732,7 @@ internal fun SermonCompanionScreen(
 
                                 OutlinedButton(
                                     onClick = {
-                                        player.stop()
+                                        SermonAudioPlaybackController.clearIfDeleted(item.id)
                                         SermonRepository.deleteLocalSermon(item)
                                         if (selectedSermon?.id == item.id) {
                                             selectedSermon = SermonRepository.savedSermons.firstOrNull()
@@ -910,7 +911,14 @@ internal fun SermonCompanionScreen(
                                     }
                                 }
 
-                                // Playback bar using reusable PlatformChapterAudioPlayer
+                                // Playback bar backed by persistent SermonAudioPlaybackController
+                                val isThisSermonSession = playingSermon?.id == activeSermon.id &&
+                                    SermonAudioPlaybackController.hasActiveSession
+                                val effectiveStatus = if (isThisSermonSession) {
+                                    playbackState.status
+                                } else {
+                                    ChapterAudioStatus.IDLE
+                                }
                                 val trackTitle = when (activeTrack) {
                                     SermonTrackSelection.AI_RECAP -> "AI Studio Recap (-19 LUFS)"
                                     SermonTrackSelection.VOICE_FOCUS -> "DeepFilterNet3 (-19 LUFS)"
@@ -937,9 +945,9 @@ internal fun SermonCompanionScreen(
                                                     fontSize = 12.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
-                                                val statusLine = when (playbackState.status) {
+                                                val statusLine = when (effectiveStatus) {
                                                     ChapterAudioStatus.LOADING -> "Loading local audio..."
-                                                    ChapterAudioStatus.PLAYING -> "Playing on device"
+                                                    ChapterAudioStatus.PLAYING -> "Playing (lock screen & mini-player ready)"
                                                     ChapterAudioStatus.PAUSED -> "Paused"
                                                     ChapterAudioStatus.ENDED -> "Playback finished"
                                                     ChapterAudioStatus.ERROR -> playbackState.errorMessage ?: "Unable to play local file"
@@ -947,16 +955,16 @@ internal fun SermonCompanionScreen(
                                                 }
                                                 Text(
                                                     text = statusLine,
-                                                    color = if (playbackState.status == ChapterAudioStatus.ERROR) coral else Color(0xFF94A3B8),
+                                                    color = if (effectiveStatus == ChapterAudioStatus.ERROR) coral else Color(0xFF94A3B8),
                                                     fontSize = 11.sp,
                                                 )
                                             }
                                             Button(
                                                 onClick = {
-                                                    when (playbackState.status) {
-                                                        ChapterAudioStatus.PLAYING -> player.pause()
-                                                        ChapterAudioStatus.PAUSED -> player.resume()
-                                                        else -> playTrackAt(activeSermon, activeTrack)
+                                                    if (!isThisSermonSession) {
+                                                        playTrackAt(activeSermon, activeTrack)
+                                                    } else {
+                                                        SermonAudioPlaybackController.togglePlayPause()
                                                     }
                                                 },
                                                 shape = CircleShape,
@@ -966,7 +974,7 @@ internal fun SermonCompanionScreen(
                                                     .heightIn(min = 42.dp)
                                                     .testTag("sermon_audio_play_btn"),
                                             ) {
-                                                val buttonLabel = when (playbackState.status) {
+                                                val buttonLabel = when (effectiveStatus) {
                                                     ChapterAudioStatus.PLAYING -> "Pause"
                                                     ChapterAudioStatus.LOADING -> "Loading"
                                                     else -> "Play"
@@ -974,12 +982,14 @@ internal fun SermonCompanionScreen(
                                                 Text(buttonLabel, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                                             }
                                         }
-                                        val dur = playbackState.durationMs.coerceAtLeast(1L)
-                                        val pos = playbackState.positionMs.coerceIn(0L, dur)
-                                        if (playbackState.durationMs > 0L) {
+                                        val dur = if (isThisSermonSession) playbackState.durationMs.coerceAtLeast(1L) else 1L
+                                        val pos = if (isThisSermonSession) playbackState.positionMs.coerceIn(0L, dur) else 0L
+                                        if (isThisSermonSession && playbackState.durationMs > 0L) {
                                             Slider(
                                                 value = pos.toFloat() / dur.toFloat(),
-                                                onValueChange = { frac -> player.seekTo((frac * dur).toLong()) },
+                                                onValueChange = { frac ->
+                                                    SermonAudioPlaybackController.seekTo((frac * dur).toLong())
+                                                },
                                                 colors = SliderDefaults.colors(thumbColor = gold, activeTrackColor = gold),
                                                 modifier = Modifier.fillMaxWidth().height(24.dp),
                                             )
@@ -1118,7 +1128,6 @@ internal fun SermonCompanionScreen(
                                         modifier = Modifier
                                             .heightIn(min = 38.dp)
                                             .clickable {
-                                                player.stop()
                                                 onOpenScripture(ts)
                                             },
                                     ) {
@@ -1141,7 +1150,7 @@ internal fun SermonCompanionScreen(
                 }
 
                 // V3 Debug Gate Checks Diagnostic Report
-                if (DebugBuildFlag.isDebug &&
+                if (SermonDebugOptions.isEffectiveDebugMode &&
                     CloudSessionManager.featureFlags.sermonDebugDiagnosticsEnabled &&
                     activeSermon.gateDiagnostics.isNotEmpty()
                 ) {
@@ -1209,9 +1218,9 @@ internal fun SermonCompanionScreen(
                         if (hasProcessedCopy && activeSermon.localOriginalPath.isNotBlank()) {
                             OutlinedButton(
                                 onClick = {
-                                    player.stop()
                                     SermonRepository.deleteRawAudioOnly(activeSermon)
                                     selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id }
+                                    selectedSermon?.let { SermonAudioPlaybackController.syncUpdatedSermon(it) }
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, Color(0x44FBD38D)),
@@ -1232,7 +1241,7 @@ internal fun SermonCompanionScreen(
 
                         OutlinedButton(
                             onClick = {
-                                player.stop()
+                                SermonAudioPlaybackController.clearIfDeleted(activeSermon.id)
                                 SermonRepository.deleteLocalSermon(activeSermon)
                                 selectedSermon = SermonRepository.savedSermons.firstOrNull()
                                 showLibrary = true

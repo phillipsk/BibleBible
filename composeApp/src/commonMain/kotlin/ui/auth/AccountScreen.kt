@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Surface
+import androidx.compose.material.Switch
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
@@ -37,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import data.auth.AuthRepository
 import data.auth.AuthUser
+import data.sermon.SermonDebugOptions
+import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.launch
 
 @Composable
@@ -65,7 +71,9 @@ internal fun AccountDialog(
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
             ) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -120,6 +128,52 @@ internal fun AccountDialog(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 4.dp),
                         )
+                    }
+                }
+
+                if (DebugBuildFlag.isDebug) {
+                    val debugOn = SermonDebugOptions.enabled
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF0E1A2C),
+                        border = BorderStroke(1.dp, if (debugOn) Color(0x77FBD38D) else Color(0x28FFFFFF)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            ) {
+                                Text(
+                                    text = "Sermon Debug Options",
+                                    color = if (debugOn) gold else Color.White,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = if (debugOn) {
+                                        "Relaxed gates, live monitor, and GCS backup ON"
+                                    } else {
+                                        "Real-world production mode (strict checks)"
+                                    },
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Switch(
+                                checked = debugOn,
+                                onCheckedChange = { SermonDebugOptions.setEnabled(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = gold,
+                                    checkedTrackColor = gold.copy(alpha = 0.45f),
+                                ),
+                                modifier = Modifier.testTag("account_sermon_debug_toggle"),
+                            )
+                        }
                     }
                 }
 

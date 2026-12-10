@@ -49,12 +49,12 @@ import data.auth.AuthRepository
 import data.config.CloudSessionManager
 import data.sermon.PlatformSermonRecorder
 import data.sermon.RecordedSermonFile
+import data.sermon.SermonDebugOptions
 import data.sermon.SermonOutputMode
 import data.sermon.SermonProcessingStage
 import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import data.sermon.StoppedSermonCapture
-import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.GoldSpinningProgressIndicator
@@ -314,7 +314,7 @@ internal fun SermonRecorderView(
                 }
 
                 val flags = CloudSessionManager.featureFlags
-                if (DebugBuildFlag.isDebug && flags.sermonDebugDiagnosticsEnabled) {
+                if (SermonDebugOptions.isEffectiveDebugMode && flags.sermonDebugDiagnosticsEnabled) {
                     val liveSignal = waveLevels.lastOrNull() ?: 0f
                     val green = Color(0xFF6EE7B7)
                     val authStatusText = if (AuthRepository.isSignedIn) {

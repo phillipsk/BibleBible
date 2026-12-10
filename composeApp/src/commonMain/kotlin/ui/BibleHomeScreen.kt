@@ -119,6 +119,8 @@ import data.config.CloudSessionManager
 import data.notifications.VotdNotificationController
 import data.notifications.parseVerseRange
 import data.plans.ReadingPlanRepository
+import data.sermon.SermonAudioPlaybackController
+import data.sermon.SermonDebugOptions
 import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import data.shorts.BiblicalShortDto
@@ -142,6 +144,7 @@ import ui.plans.ReadingPlanTwinCard
 import ui.plans.ReadingPlansScreen
 import ui.search.InlineElasticSearchBox
 import ui.search.InlineElasticSearchResults
+import ui.sermon.ActiveSermonPlaybackBar
 import ui.sermon.ActiveSermonRecordingBar
 import ui.sermon.HomeBlendActionStrip
 import ui.sermon.SermonCompanionScreen
@@ -511,10 +514,12 @@ internal fun BibleHomeScreen(
                         if (BibleState.showSermonCompanion) {
                             SermonCompanionScreen(
                                 startRecorderImmediately = BibleState.openSermonRecorderOnEntry,
+                                initialSermonId = BibleState.selectedSermonIdOnEntry,
                                 onBack = { BibleState.exitSermonCompanionToHome() },
                                 onMinimizeToBible = { BibleState.minimizeSermonRecorderToHome() },
                                 onOpenScripture = { ts -> BibleState.openSermonScripture(ts) },
                                 onRequestSignIn = { reason -> BibleState.openSignIn(reason) },
+                                onOpenAccount = { BibleState.showAccountDialog = true },
                             )
                         } else if (BibleState.showReadingPlans) {
                             ReadingPlansScreen(
@@ -585,14 +590,40 @@ internal fun BibleHomeScreen(
                             .navigationBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     )
+                } else if (SermonAudioPlaybackController.hasActiveSession &&
+                    !BibleState.showSermonCompanion &&
+                    !BibleState.showBiblicalShorts
+                ) {
+                    ActiveSermonPlaybackBar(
+                        onOpenSermon = { sermonId ->
+                            BibleState.openSermonCompanion(startRecorder = false, sermonId = sermonId)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
                 }
 
                 if (BibleState.showSignInDialog) {
+                    val hasPendingSermonEntry = BibleState.pendingSermonEntryStartRecorder != null
                     SignInDialog(
                         reasonMessage = BibleState.signInPromptReason,
+                        onContinueAsGuest = if (hasPendingSermonEntry) {
+                            {
+                                BibleState.closeSignIn()
+                                BibleState.completePendingSermonEntry(asGuest = true)
+                            }
+                        } else {
+                            null
+                        },
                         onDismissRequest = {
-                            BibleState.showSignInDialog = false
-                            BibleState.signInPromptReason = null
+                            BibleState.closeSignIn()
+                            if (hasPendingSermonEntry && (AuthRepository.isSignedIn || AuthRepository.debugAuthBypassEnabled)) {
+                                BibleState.completePendingSermonEntry(asGuest = false)
+                            } else {
+                                BibleState.pendingSermonEntryStartRecorder = null
+                            }
                         },
                     )
                 }
@@ -671,7 +702,7 @@ internal fun BibleHomeContent(
                 val showSermons = CloudSessionManager.sermonCompanionEnabled
                 val showSundayBanner = showSermons &&
                     CloudSessionManager.homeSundayBannerEnabled &&
-                    (isSundayOverride ?: isLocalSunday())
+                    (isSundayOverride ?: (isLocalSunday() || SermonDebugOptions.isEffectiveDebugMode))
                 val plansLayout = CloudSessionManager.homePlansLayout
                 val useSideBySideTwinRow = (plansLayout == "adaptive" && windowMetrics.isWideHome)
                 val useLegacyTwinPlanRow = (plansLayout == "twin_cards" && showShorts && showPlans)
@@ -688,7 +719,7 @@ internal fun BibleHomeContent(
                         }
                         if (showSundayBanner) {
                             SundayServiceCompanionBanner(
-                                onStartRecording = { BibleState.openSermonCompanion(startRecorder = true) },
+                                onStartRecording = { BibleState.requestOpenSermonCompanion(startRecorder = true) },
                             )
                         }
                         HomeBlendActionStrip(
@@ -701,7 +732,7 @@ internal fun BibleHomeContent(
                                 BibleState.resumeShortIdOnReturn = null
                                 BibleState.openBiblicalShorts()
                             },
-                            onOpenSermons = { BibleState.openSermonCompanion(startRecorder = false) },
+                            onOpenSermons = { BibleState.requestOpenSermonCompanion(startRecorder = false) },
                         )
                     }
                 } else if (useLegacyTwinPlanRow) {

@@ -459,15 +459,33 @@ internal object CloudSessionManager {
                     url(tokenEndpoint)
                 }
             }
-            if (!response.status.isSuccess()) return null
-            val tokenDto = response.body<CloudTokenResponseDto>()
-            if (tokenDto.sessionToken.isNotBlank()) {
-                sessionToken = tokenDto.sessionToken
-                currentSessionTier = tokenDto.tier.ifBlank { "anon" }
-                tokenDto.sessionToken
-            } else {
-                null
+            if (response.status.isSuccess()) {
+                val tokenDto = response.body<CloudTokenResponseDto>()
+                if (tokenDto.sessionToken.isNotBlank()) {
+                    sessionToken = tokenDto.sessionToken
+                    currentSessionTier = tokenDto.tier.ifBlank { "anon" }
+                    return tokenDto.sessionToken
+                }
             }
+            if (!attestationRequired) {
+                val configResp = withContext(Dispatchers.IO) {
+                    client.get {
+                        expectSuccess = false
+                        header(ProtectedEndpoints.headerClientPlatform(), getPlatformName())
+                        url("$prefix${ProtectedEndpoints.configPath()}")
+                    }
+                }
+                if (configResp.status.isSuccess()) {
+                    val configDto = configResp.body<CloudRuntimeConfigDto>()
+                    applyRuntimeConfig(configDto)
+                    startupConfigCache = configDto
+                    startupConfigFetched = true
+                    if (sessionToken.isNotBlank()) {
+                        return sessionToken
+                    }
+                }
+            }
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

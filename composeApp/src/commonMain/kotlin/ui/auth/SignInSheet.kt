@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Icon
@@ -23,6 +25,8 @@ import androidx.compose.material.IconButton
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Surface
+import androidx.compose.material.Switch
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.TextFieldDefaults
@@ -51,6 +55,7 @@ import data.auth.AuthRepository
 import data.auth.AuthState
 import data.auth.PlatformOAuthProvider
 import data.config.CloudSessionManager
+import data.sermon.SermonDebugOptions
 import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.coroutines.launch
 import ui.GoldSpinningProgressIndicator
@@ -58,6 +63,7 @@ import ui.GoldSpinningProgressIndicator
 @Composable
 internal fun SignInDialog(
     reasonMessage: String? = null,
+    onContinueAsGuest: (() -> Unit)? = null,
     onDismissRequest: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -101,7 +107,9 @@ internal fun SignInDialog(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
             ) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -384,7 +392,77 @@ internal fun SignInDialog(
                 }
 
                 if (DebugBuildFlag.isDebug) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val debugOn = SermonDebugOptions.enabled
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF0E1A2C),
+                        border = BorderStroke(1.dp, if (debugOn) Color(0x77FBD38D) else Color(0x33FFFFFF)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sign_in_sermon_debug_card"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            ) {
+                                Text(
+                                    text = "Sermon Debug Options",
+                                    color = if (debugOn) gold else Color.White,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = if (debugOn) {
+                                        "Relaxed gates, live monitor, and GCS backup ON"
+                                    } else {
+                                        "Real-world production mode (strict 2m+ checks)"
+                                    },
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Switch(
+                                checked = debugOn,
+                                onCheckedChange = { SermonDebugOptions.setEnabled(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = gold,
+                                    checkedTrackColor = gold.copy(alpha = 0.45f),
+                                ),
+                                modifier = Modifier.testTag("sign_in_sermon_debug_toggle"),
+                            )
+                        }
+                    }
+                }
+
+                if (onContinueAsGuest != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        enabled = !isLoading,
+                        onClick = onContinueAsGuest,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0x44FFFFFF)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .testTag("sign_in_continue_guest_btn"),
+                    ) {
+                        Text(
+                            text = "Continue as Guest",
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                if (DebugBuildFlag.isDebug) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     TextButton(
                         enabled = !isLoading,
                         onClick = {

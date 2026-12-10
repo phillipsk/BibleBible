@@ -8,7 +8,6 @@ import data.auth.AuthRepository
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
 import data.httpClientCloudGateway
-import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.cache.DriverFactory
 import email.kevinphillips.biblebible.db.BibleBibleDatabase
 import email.kevinphillips.biblebible.getPlatformName
@@ -409,6 +408,33 @@ internal object SermonRepository {
         savedSermons = storedRows.sortedByDescending { it.createdAt }
     }
 
+    fun clearStaleSessionTokenErrors() {
+        var changed = false
+        store().listAll().forEach { row ->
+            val err = row.lastSyncError.orEmpty()
+            val isStaleTokenErr = err.contains("session token", ignoreCase = true) ||
+                err.contains("expired_token", ignoreCase = true) ||
+                err.contains("invalid_token", ignoreCase = true)
+            if (isStaleTokenErr) {
+                val cleanedSummary = if (row.summary.contains("session token", ignoreCase = true)) {
+                    "Saved safely on this device. Tap Generate AI Recap to process."
+                } else {
+                    row.summary
+                }
+                val cleaned = row.copy(
+                    lastSyncError = null,
+                    summary = cleanedSummary,
+                )
+                store().save(cleaned)
+                saveSidecar(cleaned)
+                changed = true
+            }
+        }
+        if (changed) {
+            loadLocalSermons()
+        }
+    }
+
     fun deleteShortClipsUnderSeconds(thresholdSec: Int = 300): Int {
         val activePath = SermonRecordingController.activeFilePath
         val targets = savedSermons.filter {
@@ -487,7 +513,7 @@ internal object SermonRepository {
         recorded: RecordedSermonFile,
         audioBytes: ByteArray,
     ): String? {
-        if (!DebugBuildFlag.isDebug || !CloudSessionManager.featureFlags.sermonDebugCloudBackupEnabled) {
+        if (!SermonDebugOptions.isEffectiveDebugMode || !CloudSessionManager.featureFlags.sermonDebugCloudBackupEnabled) {
             return null
         }
         if (!CloudSessionManager.isGatewayConfigured) return null
@@ -677,7 +703,7 @@ internal object SermonRepository {
                                 header("X-Sermon-File-Name", recorded.fileName)
                                 header("X-Sermon-Duration-Sec", recorded.durationSec.toString())
                                 header("X-Sermon-Output-Mode", outputMode.wireValue)
-                                if (DebugBuildFlag.isDebug) {
+                                if (SermonDebugOptions.isEffectiveDebugMode) {
                                     header("X-Sermon-Debug-Mode", "true")
                                 }
                                 encodedBrowsedHeader?.let { header("X-Sermon-Browsed-Scriptures", it) }
@@ -700,7 +726,7 @@ internal object SermonRepository {
                     val msg = errDto?.error?.takeIf { it.isNotBlank() } ?: "Processing failed (HTTP ${response.status.value})."
                     val fallback = persistFallback(msg, code)
                     val needsUpgrade = code == "anon_quota_exceeded" || code == "attestation_or_auth_required"
-                    return if (DebugBuildFlag.isDebug) {
+                    return if (SermonDebugOptions.isEffectiveDebugMode) {
                         SermonProcessOutcome.SavedLocally(fallback, msg, requiresSignInUpgrade = needsUpgrade)
                     } else {
                         when {

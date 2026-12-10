@@ -71,6 +71,9 @@ fun App(modifier: Modifier = Modifier) {
                     async {
                         CloudSessionManager.initializeStartupConfig()
                         AuthRepository.restoreSession()
+                        if (CloudSessionManager.sessionToken.isNotBlank()) {
+                            runCatching { SermonRepository.clearStaleSessionTokenErrors() }
+                        }
                         ReadingPlanRepository.refreshRemoteCatalog()
                         if (CloudSessionManager.verseOfTheDayEnabled) {
                             runCatching {

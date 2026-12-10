@@ -61,7 +61,7 @@ internal fun HomeTopBar(onClick: () -> Unit = {}) {
                     if (CloudSessionManager.sermonCompanionEnabled) {
                         TopBarRecordPill(
                             compact = isCompact,
-                            onClick = { BibleState.openSermonCompanion(startRecorder = true) },
+                            onClick = { BibleState.requestOpenSermonCompanion(startRecorder = true) },
                         )
                     }
                     if (CloudSessionManager.userAccountsEnabled) {

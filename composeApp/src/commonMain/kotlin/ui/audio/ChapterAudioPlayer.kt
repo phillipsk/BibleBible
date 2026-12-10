@@ -44,9 +44,16 @@ import data.bible.BibleVersion
 import data.bible.ChapterAudioResponse
 import data.bible.currentTimeMillis
 import data.bible.fetchChapterAudio
+import data.sermon.SermonAudioPlaybackController
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import ui.GoldSpinningProgressIndicator
+
+internal data class AudioPlaybackMetadata(
+    val title: String,
+    val subtitle: String = "",
+    val artist: String = "BibleBible",
+)
 
 internal enum class ChapterAudioStatus {
     IDLE,
@@ -66,13 +73,15 @@ internal data class ChapterAudioPlaybackState(
 
 internal expect class PlatformChapterAudioPlayer {
     val state: StateFlow<ChapterAudioPlaybackState>
-    fun play(url: String)
+    fun play(url: String, metadata: AudioPlaybackMetadata? = null)
     fun pause()
     fun resume()
     fun seekTo(positionMs: Long)
     fun stop()
     fun release()
 }
+
+internal expect fun createPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer
 
 @Composable
 internal expect fun rememberPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer
@@ -119,9 +128,11 @@ internal fun ChapterAudioMiniBar(
                 resolvedPlayer.pause()
             }
             playbackState.status == ChapterAudioStatus.PAUSED && existing != null && !isUrlExpired -> {
+                SermonAudioPlaybackController.pause()
                 resolvedPlayer.resume()
             }
             existing != null && !isUrlExpired && playbackState.status != ChapterAudioStatus.ERROR -> {
+                SermonAudioPlaybackController.pause()
                 resolvedPlayer.play(existing.audioUrl)
             }
             else -> {
@@ -132,6 +143,7 @@ internal fun ChapterAudioMiniBar(
                     isFetchingUrl = false
                     result.onSuccess { audio ->
                         cachedResponse = audio
+                        SermonAudioPlaybackController.pause()
                         resolvedPlayer.play(audio.audioUrl)
                     }.onFailure { err ->
                         fetchError = err.message ?: "Audio unavailable right now"

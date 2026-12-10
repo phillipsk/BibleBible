@@ -43,6 +43,7 @@ internal object SermonRecordingController {
         if (isRecording && !existingPath.isNullOrBlank()) {
             return Result.success(existingPath)
         }
+        SermonAudioPlaybackController.stop()
         val sermonId = "sermon_$nowMs"
         userBookmarks.clear()
         browsedScriptures.clear()

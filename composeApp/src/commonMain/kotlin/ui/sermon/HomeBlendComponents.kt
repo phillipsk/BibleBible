@@ -9,15 +9,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Icon
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,8 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import data.sermon.SermonAudioPlaybackController
 import data.sermon.SermonRecordingController
 import kotlinx.coroutines.delay
+import ui.audio.ChapterAudioStatus
 
 @Composable
 internal fun ActiveSermonRecordingBar(
@@ -117,6 +124,124 @@ internal fun ActiveSermonRecordingBar(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ActiveSermonPlaybackBar(
+    onOpenSermon: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeSermon = SermonAudioPlaybackController.activeSermon ?: return
+    val playbackState by SermonAudioPlaybackController.playbackState.collectAsState()
+    val trackLabel = SermonAudioPlaybackController.activeTrack.label
+    val gold = Color(0xFFFBD38D)
+
+    val durMs = playbackState.durationMs.coerceAtLeast(1L)
+    val posMs = playbackState.positionMs.coerceIn(0L, durMs)
+    val progress = if (playbackState.durationMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val toggleLabel = when (playbackState.status) {
+        ChapterAudioStatus.PLAYING -> "Pause"
+        ChapterAudioStatus.LOADING -> "..."
+        else -> "Play"
+    }
+    val timeText = if (playbackState.durationMs > 0L) {
+        "${formatMinSec((posMs / 1000L).toInt())} / ${formatMinSec((durMs / 1000L).toInt())}"
+    } else {
+        "Tap Play to listen"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xF0101D30),
+        border = BorderStroke(1.2.dp, Color(0x70FBD38D)),
+        elevation = 8.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { onOpenSermon(activeSermon.id) }
+            .testTag("active_sermon_playback_bar"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0x22FFFFFF)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.5.dp)
+                        .background(gold),
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                ) {
+                    Text(
+                        text = activeSermon.title.ifBlank { "Sunday Sermon Notes" },
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$trackLabel · $timeText",
+                        color = gold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = gold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { SermonAudioPlaybackController.togglePlayPause() }
+                            .testTag("active_sermon_playback_toggle_btn"),
+                    ) {
+                        Text(
+                            text = toggleLabel,
+                            color = Color(0xFF09111E),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0x1EFFFFFF),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable { SermonAudioPlaybackController.stop() }
+                            .testTag("active_sermon_playback_close_btn"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Stop sermon playback",
+                                tint = Color(0xFFCBD5E1),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

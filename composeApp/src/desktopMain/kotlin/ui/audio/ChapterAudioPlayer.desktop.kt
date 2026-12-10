@@ -11,9 +11,12 @@ internal actual class PlatformChapterAudioPlayer {
     actual val state: StateFlow<ChapterAudioPlaybackState> = _state.asStateFlow()
     internal var lastPlayedUrl: String? = null
         private set
+    internal var lastMetadata: AudioPlaybackMetadata? = null
+        private set
 
-    actual fun play(url: String) {
+    actual fun play(url: String, metadata: AudioPlaybackMetadata?) {
         lastPlayedUrl = url
+        lastMetadata = metadata
         _state.value = ChapterAudioPlaybackState(
             status = ChapterAudioStatus.PLAYING,
             positionMs = 0L,
@@ -40,6 +43,7 @@ internal actual class PlatformChapterAudioPlayer {
 
     actual fun stop() {
         lastPlayedUrl = null
+        lastMetadata = null
         _state.value = ChapterAudioPlaybackState()
     }
 
@@ -47,6 +51,9 @@ internal actual class PlatformChapterAudioPlayer {
         stop()
     }
 }
+
+internal actual fun createPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer =
+    PlatformChapterAudioPlayer()
 
 @Composable
 internal actual fun rememberPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer {

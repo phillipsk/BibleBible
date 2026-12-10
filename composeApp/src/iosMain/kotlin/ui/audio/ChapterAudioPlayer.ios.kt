@@ -35,8 +35,22 @@ import platform.AVFoundation.timeControlStatus
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
+import platform.Foundation.numberWithDouble
+import platform.MediaPlayer.MPChangePlaybackPositionCommandEvent
+import platform.MediaPlayer.MPMediaItemPropertyAlbumTitle
+import platform.MediaPlayer.MPMediaItemPropertyArtist
+import platform.MediaPlayer.MPMediaItemPropertyPlaybackDuration
+import platform.MediaPlayer.MPMediaItemPropertyTitle
+import platform.MediaPlayer.MPNowPlayingInfoCenter
+import platform.MediaPlayer.MPNowPlayingInfoPropertyElapsedPlaybackTime
+import platform.MediaPlayer.MPNowPlayingInfoPropertyPlaybackRate
+import platform.MediaPlayer.MPRemoteCommand
+import platform.MediaPlayer.MPRemoteCommandCenter
+import platform.MediaPlayer.MPRemoteCommandHandlerStatusCommandFailed
+import platform.MediaPlayer.MPRemoteCommandHandlerStatusSuccess
 import platform.darwin.NSObjectProtocol
 
 internal actual class PlatformChapterAudioPlayer {
@@ -48,8 +62,12 @@ internal actual class PlatformChapterAudioPlayer {
     private var endObserver: NSObjectProtocol? = null
     private var pollJob: Job? = null
     private var wantedPlaying: Boolean = false
+    private var activeMetadata: AudioPlaybackMetadata? = null
+    private var lastSyncedDurationMs: Long = -1L
+    private var lastSyncedPlaying: Boolean? = null
+    private val remoteCommandTokens = mutableListOf<Pair<MPRemoteCommand, Any>>()
 
-    actual fun play(url: String) {
+    actual fun play(url: String, metadata: AudioPlaybackMetadata?) {
         scope.launch {
             clearPlayer()
             val trimmed = url.trim()
@@ -66,11 +84,16 @@ internal actual class PlatformChapterAudioPlayer {
                 return@launch
             }
             activateAudioSession()
+            activeMetadata = metadata
+            if (metadata != null) {
+                registerRemoteCommands()
+            }
             val item = AVPlayerItem.playerItemWithURL(nsUrl)
             val avPlayer = AVPlayer.playerWithPlayerItem(item)
             player = avPlayer
             wantedPlaying = true
             _state.value = ChapterAudioPlaybackState(status = ChapterAudioStatus.LOADING)
+            syncNowPlayingInfo(posMs = 0L, durationMs = 0L, isPlaying = true)
 
             endObserver = NSNotificationCenter.defaultCenter.addObserverForName(
                 name = AVPlayerItemDidPlayToEndTimeNotification,
@@ -85,6 +108,7 @@ internal actual class PlatformChapterAudioPlayer {
                     positionMs = durationMs,
                     durationMs = durationMs,
                 )
+                syncNowPlayingInfo(posMs = durationMs, durationMs = durationMs, isPlaying = false)
             }
 
             avPlayer.play()
@@ -103,6 +127,7 @@ internal actual class PlatformChapterAudioPlayer {
                 positionMs = posMs,
                 durationMs = durationMs,
             )
+            syncNowPlayingInfo(posMs = posMs, durationMs = durationMs, isPlaying = false)
         }
     }
 
@@ -115,6 +140,9 @@ internal actual class PlatformChapterAudioPlayer {
                 avPlayer.seekToTime(CMTimeMake(value = 0L, timescale = 1))
             }
             avPlayer.play()
+            val durationMs = readItemDurationMs(avPlayer.currentItem)
+            val posMs = readPlayerPositionMs(avPlayer)
+            syncNowPlayingInfo(posMs = posMs, durationMs = durationMs, isPlaying = true)
             startPolling()
         }
     }
@@ -124,6 +152,11 @@ internal actual class PlatformChapterAudioPlayer {
             val target = positionMs.coerceAtLeast(0L)
             player?.seekToTime(CMTimeMake(value = target, timescale = 1000))
             _state.value = _state.value.copy(positionMs = target)
+            syncNowPlayingInfo(
+                posMs = target,
+                durationMs = _state.value.durationMs,
+                isPlaying = wantedPlaying,
+            )
         }
     }
 
@@ -152,6 +185,7 @@ internal actual class PlatformChapterAudioPlayer {
                         status = ChapterAudioStatus.ERROR,
                         errorMessage = item.error?.localizedDescription ?: "Audio playback failed",
                     )
+                    syncNowPlayingInfo(posMs = 0L, durationMs = 0L, isPlaying = false)
                     break
                 }
                 val durationMs = readItemDurationMs(item)
@@ -169,9 +203,86 @@ internal actual class PlatformChapterAudioPlayer {
                     positionMs = posMs,
                     durationMs = durationMs,
                 )
+                val isPlaying = nextStatus == ChapterAudioStatus.PLAYING
+                if (activeMetadata != null && (durationMs != lastSyncedDurationMs || isPlaying != lastSyncedPlaying)) {
+                    syncNowPlayingInfo(posMs = posMs, durationMs = durationMs, isPlaying = isPlaying)
+                }
                 delay(400L)
             }
         }
+    }
+
+    private fun registerRemoteCommands() {
+        unregisterRemoteCommands()
+        val center = MPRemoteCommandCenter.sharedCommandCenter()
+
+        fun bind(cmd: MPRemoteCommand, handler: () -> Long) {
+            cmd.setEnabled(true)
+            val token = cmd.addTargetWithHandler { _ -> handler() }
+            remoteCommandTokens += cmd to token
+        }
+
+        bind(center.playCommand) {
+            resume()
+            MPRemoteCommandHandlerStatusSuccess
+        }
+        bind(center.pauseCommand) {
+            pause()
+            MPRemoteCommandHandlerStatusSuccess
+        }
+        bind(center.togglePlayPauseCommand) {
+            if (wantedPlaying) pause() else resume()
+            MPRemoteCommandHandlerStatusSuccess
+        }
+        center.skipForwardCommand.preferredIntervals = listOf(NSNumber.numberWithDouble(15.0))
+        bind(center.skipForwardCommand) {
+            val dur = _state.value.durationMs.coerceAtLeast(_state.value.positionMs)
+            seekTo((_state.value.positionMs + 15_000L).coerceAtMost(dur))
+            MPRemoteCommandHandlerStatusSuccess
+        }
+        center.skipBackwardCommand.preferredIntervals = listOf(NSNumber.numberWithDouble(15.0))
+        bind(center.skipBackwardCommand) {
+            seekTo((_state.value.positionMs - 15_000L).coerceAtLeast(0L))
+            MPRemoteCommandHandlerStatusSuccess
+        }
+        center.changePlaybackPositionCommand.setEnabled(true)
+        val posToken = center.changePlaybackPositionCommand.addTargetWithHandler { event ->
+            val posEvent = event as? MPChangePlaybackPositionCommandEvent
+                ?: return@addTargetWithHandler MPRemoteCommandHandlerStatusCommandFailed
+            seekTo((posEvent.positionTime * 1000.0).toLong().coerceAtLeast(0L))
+            MPRemoteCommandHandlerStatusSuccess
+        }
+        remoteCommandTokens += center.changePlaybackPositionCommand to posToken
+    }
+
+    private fun unregisterRemoteCommands() {
+        remoteCommandTokens.forEach { (cmd, token) ->
+            runCatching { cmd.removeTarget(token) }
+        }
+        remoteCommandTokens.clear()
+    }
+
+    private fun syncNowPlayingInfo(
+        posMs: Long,
+        durationMs: Long,
+        isPlaying: Boolean,
+    ) {
+        val meta = activeMetadata ?: return
+        lastSyncedDurationMs = durationMs
+        lastSyncedPlaying = isPlaying
+        val info = mutableMapOf<Any?, Any>(
+            MPMediaItemPropertyTitle as Any to meta.title,
+            MPMediaItemPropertyArtist as Any to meta.artist,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime as Any to (posMs.coerceAtLeast(0L).toDouble() / 1000.0),
+            MPNowPlayingInfoPropertyPlaybackRate as Any to if (isPlaying) 1.0 else 0.0,
+        )
+        if (meta.subtitle.isNotBlank()) {
+            info[MPMediaItemPropertyAlbumTitle as Any] = meta.subtitle
+        }
+        if (durationMs > 0L) {
+            info[MPMediaItemPropertyPlaybackDuration as Any] = durationMs.toDouble() / 1000.0
+        }
+        MPNowPlayingInfoCenter.defaultCenter().setNowPlayingInfo(info)
     }
 
     private fun clearPlayer() {
@@ -182,6 +293,14 @@ internal actual class PlatformChapterAudioPlayer {
             NSNotificationCenter.defaultCenter.removeObserver(observer)
         }
         endObserver = null
+        val ownedLockScreen = activeMetadata != null
+        activeMetadata = null
+        lastSyncedDurationMs = -1L
+        lastSyncedPlaying = null
+        unregisterRemoteCommands()
+        if (ownedLockScreen) {
+            MPNowPlayingInfoCenter.defaultCenter().setNowPlayingInfo(null)
+        }
         player?.pause()
         player?.replaceCurrentItemWithPlayerItem(null)
         player = null
@@ -215,6 +334,9 @@ internal actual class PlatformChapterAudioPlayer {
         }
     }
 }
+
+internal actual fun createPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer =
+    PlatformChapterAudioPlayer()
 
 @Composable
 internal actual fun rememberPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer {

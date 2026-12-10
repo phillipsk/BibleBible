@@ -32,12 +32,17 @@ import data.config.CloudSessionManager
 import data.sermon.InMemorySermonStore
 import data.sermon.PlatformSermonRecorder
 import data.sermon.SavedSermonRecord
+import data.sermon.SermonAudioPlaybackController
+import data.sermon.SermonDebugOptions
 import data.sermon.SermonOutputMode
 import data.sermon.SermonRecordingController
 import data.sermon.SermonRepository
 import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.serialization.json.Json
+import ui.audio.ChapterAudioStatus
+import ui.audio.PlatformChapterAudioPlayer
 import ui.auth.SignInDialog
+import ui.sermon.ActiveSermonPlaybackBar
 import ui.sermon.ActiveSermonRecordingBar
 import ui.sermon.SermonCompanionScreen
 import ui.sermon.SermonRecorderView
@@ -53,12 +58,17 @@ class SermonCompanionAndAuthUiTest {
     @AfterTest
     fun resetState() {
         DebugBuildFlag.overrideForTesting = null
+        SermonDebugOptions.resetForTesting()
+        SermonAudioPlaybackController.resetForTesting()
         AuthRepository.resetForTesting()
         CloudSessionManager.resetForTesting()
         SermonRecordingController.resetForTesting()
         SermonRepository.configureForTesting(store = InMemorySermonStore(), httpClient = null, recorder = null)
         BibleState.showSermonCompanion = false
         BibleState.openSermonRecorderOnEntry = false
+        BibleState.selectedSermonIdOnEntry = null
+        BibleState.pendingSermonEntryStartRecorder = null
+        BibleState.hasDismissedSermonSignInGate = false
         BibleState.showSignInDialog = false
         BibleState.signInPromptReason = null
     }
@@ -147,8 +157,9 @@ class SermonCompanionAndAuthUiTest {
 
         onNodeWithTag("home_top_rec_btn").performClick()
         runOnIdle {
-            assertEquals(true, BibleState.showSermonCompanion)
-            assertEquals(true, BibleState.openSermonRecorderOnEntry)
+            assertEquals(true, BibleState.showSignInDialog)
+            assertEquals(true, BibleState.pendingSermonEntryStartRecorder)
+            assertEquals(false, BibleState.showSermonCompanion)
         }
     }
 
@@ -259,6 +270,7 @@ class SermonCompanionAndAuthUiTest {
             )
         )
         DebugBuildFlag.overrideForTesting = true
+        SermonDebugOptions.setEnabled(false)
         setContent {
             BibleBibleTheme {
                 SermonRecorderView(
@@ -269,6 +281,10 @@ class SermonCompanionAndAuthUiTest {
                 )
             }
         }
+        mainClock.advanceTimeBy(100L)
+        onNodeWithTag("sermon_debug_gate_monitor").assertDoesNotExist()
+
+        runOnIdle { SermonDebugOptions.setEnabled(true) }
         mainClock.advanceTimeBy(100L)
         onNodeWithTag("sermon_debug_gate_monitor").assertIsDisplayed()
         onNodeWithText("V3 DEBUG GATE MONITOR").assertIsDisplayed()
@@ -391,5 +407,90 @@ class SermonCompanionAndAuthUiTest {
         onNodeWithTag("saved_sermon_card_sermon-lib-1").performClick()
         onNodeWithTag("sermon_detail_view").assertIsDisplayed()
         onNodeWithText("Sunday Message Part 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun signInDialogSupportsSermonDebugToggleInDebugOnlyAndGuestContinuation() = runComposeUiTest {
+        DebugBuildFlag.overrideForTesting = true
+        var continuedAsGuest = false
+        setContent {
+            BibleBibleTheme {
+                SignInDialog(
+                    reasonMessage = "Sign in or continue as Guest.",
+                    onContinueAsGuest = { continuedAsGuest = true },
+                    onDismissRequest = {},
+                )
+            }
+        }
+
+        assertFalse(SermonDebugOptions.enabled)
+        onNodeWithTag("sign_in_sermon_debug_toggle").assertIsDisplayed()
+        onNodeWithTag("sign_in_sermon_debug_toggle").performClick()
+        runOnIdle { assertTrue(SermonDebugOptions.enabled) }
+
+        onNodeWithTag("sign_in_continue_guest_btn").assertIsDisplayed()
+        onNodeWithTag("sign_in_continue_guest_btn").performClick()
+        runOnIdle { assertTrue(continuedAsGuest) }
+    }
+
+    @Test
+    fun signInDialogHidesSermonDebugToggleInReleaseBuild() = runComposeUiTest {
+        DebugBuildFlag.overrideForTesting = false
+        setContent {
+            BibleBibleTheme {
+                SignInDialog(onDismissRequest = {})
+            }
+        }
+        onNodeWithTag("sign_in_sermon_debug_toggle").assertDoesNotExist()
+    }
+
+    @Test
+    fun activeSermonPlaybackBarControlsGlobalPlaybackNavigationAndStop() = runComposeUiTest {
+        val desktopPlayer = PlatformChapterAudioPlayer()
+        SermonAudioPlaybackController.configureForTesting(desktopPlayer)
+        val sermon = SavedSermonRecord(
+            id = "sermon-bar-1",
+            title = "Hope Anchored in Christ",
+            createdAt = 1_700_000_000_000L,
+            localOriginalPath = "/tmp/orig.m4a",
+            localRecapPath = "/tmp/recap.mp3",
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 1800,
+            spokenDurationSec = 1500,
+            musicSkippedSec = 300,
+            summary = "Summary.",
+            keyTakeaway = "Takeaway.",
+            recapScript = "Script.",
+            pendingCloudSync = false,
+        )
+        SermonAudioPlaybackController.playTrack(sermon)
+
+        var openedId: String? = null
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(412.dp, 180.dp)) {
+                    ActiveSermonPlaybackBar(
+                        onOpenSermon = { openedId = it },
+                    )
+                }
+            }
+        }
+
+        onNodeWithTag("active_sermon_playback_bar").assertIsDisplayed()
+        onNodeWithText("Hope Anchored in Christ").assertIsDisplayed()
+        onNodeWithTag("active_sermon_playback_toggle_btn").assertIsDisplayed()
+        onNodeWithText("Pause").assertIsDisplayed()
+
+        onNodeWithTag("active_sermon_playback_toggle_btn").performClick()
+        runOnIdle { assertEquals(ChapterAudioStatus.PAUSED, SermonAudioPlaybackController.playbackState.value.status) }
+        onNodeWithText("Play").assertIsDisplayed()
+
+        onNodeWithTag("active_sermon_playback_bar").performClick()
+        runOnIdle { assertEquals("sermon-bar-1", openedId) }
+
+        onNodeWithTag("active_sermon_playback_close_btn").performClick()
+        runOnIdle { assertFalse(SermonAudioPlaybackController.hasActiveSession) }
+        onNodeWithTag("active_sermon_playback_bar").assertDoesNotExist()
     }
 }

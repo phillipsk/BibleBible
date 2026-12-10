@@ -15,11 +15,13 @@ import data.config.CloudSessionManager
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
 import data.appPrefs.ReadingSession
+import data.auth.AuthRepository
 import data.notifications.PushDestinationKind
 import data.notifications.ScriptureDeepLink
 import data.notifications.bookNumberForUsfm
 import data.notifications.usfmForBookNumber
 import data.plans.ActivePlanReadingContext
+import data.sermon.SermonAudioPlaybackController
 import data.sermon.SermonRecordingController
 import data.sermon.SermonScriptureTimestampDto
 import data.shorts.platformShortsPrefsBacking
@@ -86,6 +88,9 @@ internal object BibleState {
     var showReadingPlans by mutableStateOf(false)
     var showSermonCompanion by mutableStateOf(false)
     var openSermonRecorderOnEntry by mutableStateOf(false)
+    var selectedSermonIdOnEntry by mutableStateOf<String?>(null)
+    var pendingSermonEntryStartRecorder by mutableStateOf<Boolean?>(null)
+    var hasDismissedSermonSignInGate by mutableStateOf(false)
     var showSignInDialog by mutableStateOf(false)
     var signInPromptReason by mutableStateOf<String?>(null)
     var showAccountDialog by mutableStateOf(false)
@@ -415,6 +420,7 @@ internal object BibleState {
 
     fun openBiblicalShorts(category: String = "All") {
         if (!CloudSessionManager.biblicalShortsEnabled) return
+        SermonAudioPlaybackController.pause()
         selectedShortsCategory = category
         showBiblicalShorts = true
         AnalyticsTracker.track(
@@ -739,13 +745,14 @@ internal object BibleState {
         AnalyticsTracker.track("reading_plans_opened", "reading_plans")
     }
 
-    fun openSermonCompanion(startRecorder: Boolean = false) {
+    fun openSermonCompanion(startRecorder: Boolean = false, sermonId: String? = null) {
         isSearchActive = false
         isInlineSearchFocused = false
         inlineSearchQuery = ""
         showBiblicalShorts = false
         showReadingPlans = false
         openSermonRecorderOnEntry = startRecorder
+        selectedSermonIdOnEntry = sermonId
         showSermonCompanion = true
         AnalyticsTracker.track(
             "sermon_companion_opened",
@@ -754,9 +761,34 @@ internal object BibleState {
         )
     }
 
+    fun requestOpenSermonCompanion(startRecorder: Boolean = false, sermonId: String? = null) {
+        if (SermonRecordingController.isRecording ||
+            sermonId != null ||
+            AuthRepository.isSignedIn ||
+            AuthRepository.debugAuthBypassEnabled ||
+            hasDismissedSermonSignInGate ||
+            !CloudSessionManager.userAccountsEnabled
+        ) {
+            openSermonCompanion(startRecorder = startRecorder, sermonId = sermonId)
+        } else {
+            pendingSermonEntryStartRecorder = startRecorder
+            openSignIn("Sign in for 3 AI Sermon recaps per week (1/day), or continue as Guest (1/week).")
+        }
+    }
+
+    fun completePendingSermonEntry(asGuest: Boolean = false) {
+        if (asGuest) {
+            hasDismissedSermonSignInGate = true
+        }
+        val startRecorder = pendingSermonEntryStartRecorder ?: return
+        pendingSermonEntryStartRecorder = null
+        openSermonCompanion(startRecorder = startRecorder)
+    }
+
     fun exitSermonCompanionToHome() {
         showSermonCompanion = false
         openSermonRecorderOnEntry = false
+        selectedSermonIdOnEntry = null
         returnToSermonsOnBack = false
         showHomePage = true
         ReadingSession.goHome()
@@ -765,6 +797,7 @@ internal object BibleState {
     internal fun minimizeSermonRecorderToHome() {
         showSermonCompanion = false
         openSermonRecorderOnEntry = false
+        selectedSermonIdOnEntry = null
         returnToSermonsOnBack = false
         showHomePage = true
         ReadingSession.goHome()
@@ -876,6 +909,7 @@ internal object BibleState {
         showReadingPlans = false
         showSermonCompanion = false
         openSermonRecorderOnEntry = false
+        selectedSermonIdOnEntry = null
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -898,6 +932,7 @@ internal object BibleState {
         showReadingPlans = false
         showSermonCompanion = false
         openSermonRecorderOnEntry = false
+        selectedSermonIdOnEntry = null
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false

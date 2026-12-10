@@ -20,6 +20,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import ui.audio.ChapterAudioStatus
+import ui.audio.PlatformChapterAudioPlayer
 import java.io.File
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -43,6 +45,8 @@ class SermonCompanionTest {
         cleanupPaths.forEach { path -> runCatching { File(path).delete() } }
         cleanupPaths.clear()
         DebugBuildFlag.overrideForTesting = null
+        SermonDebugOptions.resetForTesting()
+        SermonAudioPlaybackController.resetForTesting()
         SermonRecordingController.resetForTesting()
         SermonRepository.configureForTesting(store = InMemorySermonStore(), httpClient = null, recorder = null)
         CloudSessionManager.resetForTesting()
@@ -228,6 +232,7 @@ class SermonCompanionTest {
     @Test
     fun processRecordedSermonPersistsLocallyAndBacksUpInDebugOnGatewayFailure() = runTest {
         DebugBuildFlag.overrideForTesting = true
+        SermonDebugOptions.setEnabled(true)
         val recorded = writeStubRecording()
         CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
         CloudSessionManager.applyRuntimeConfig(
@@ -677,5 +682,128 @@ class SermonCompanionTest {
         assertTrue(migrated2.title.contains(" · "))
         assertEquals(startMs, migrated1.createdAt)
         assertEquals(startMs, migrated2.createdAt)
+    }
+
+    @Test
+    fun defaultDebugBuildRunsInRealWorldModeWhenSermonDebugToggleIsOff() = runTest {
+        DebugBuildFlag.overrideForTesting = true
+        SermonDebugOptions.setEnabled(false)
+        val recorded = writeStubRecording()
+        CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                sessionToken = "real-world-token-1",
+                features = CloudFeatureFlagsDto(
+                    sermonCompanionEnabled = true,
+                    sermonDebugRelaxGatesEnabled = true,
+                    sermonDebugCloudBackupEnabled = true,
+                    sermonDebugDiagnosticsEnabled = true,
+                ),
+            )
+        )
+
+        val seenPaths = mutableListOf<String>()
+        var sawDebugHeader = false
+        val engine = MockEngine { request ->
+            seenPaths += request.url.encodedPath
+            if (request.headers["X-Sermon-Debug-Mode"] == "true") {
+                sawDebugHeader = true
+            }
+            respond(
+                Json.encodeToString(
+                    SermonGatewayErrorDto(
+                        error = "No spoken Bible teaching detected.",
+                        code = "non_sermon_rejected",
+                    )
+                ),
+                HttpStatusCode.UnprocessableEntity,
+                jsonHeaders,
+            )
+        }
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        SermonRepository.configureForTesting(InMemorySermonStore(), http, PlatformSermonRecorder())
+
+        val outcome = SermonRepository.processRecordedSermon(recorded, SermonOutputMode.BOTH)
+        assertIs<SermonProcessOutcome.NonSermonRejected>(outcome)
+        assertFalse(sawDebugHeader)
+        assertFalse(seenPaths.contains(ProtectedEndpoints.sermonBackupPath()))
+    }
+
+    @Test
+    fun clearStaleSessionTokenErrorsClearsExpiredTokenNoticesOnly() {
+        val tokenErrRow = SavedSermonRecord(
+            id = "local_stale_token_1",
+            title = "Sun, Dec 6 · 12:44 PM",
+            createdAt = 1_700_000_000_000L,
+            localOriginalPath = "",
+            localRecapPath = null,
+            localVoiceFocusPath = null,
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 1800,
+            spokenDurationSec = 1800,
+            musicSkippedSec = 0,
+            summary = "Saved safely on this device. Valid session token is required.",
+            keyTakeaway = "",
+            recapScript = "",
+            pendingCloudSync = true,
+            lastSyncError = "Valid session token is required.",
+        )
+        val otherErrRow = tokenErrRow.copy(
+            id = "local_other_err_2",
+            summary = "Saved safely on this device. Network timeout.",
+            lastSyncError = "Network timeout",
+        )
+        val store = InMemorySermonStore(listOf(tokenErrRow, otherErrRow))
+        SermonRepository.configureForTesting(store = store, httpClient = null, recorder = PlatformSermonRecorder())
+
+        SermonRepository.clearStaleSessionTokenErrors()
+        val cleaned = assertNotNull(SermonRepository.savedSermons.firstOrNull { it.id == "local_stale_token_1" })
+        val untouched = assertNotNull(SermonRepository.savedSermons.firstOrNull { it.id == "local_other_err_2" })
+        assertEquals(null, cleaned.lastSyncError)
+        assertFalse(cleaned.summary.contains("session token", ignoreCase = true))
+        assertEquals("Network timeout", untouched.lastSyncError)
+    }
+
+    @Test
+    fun sermonAudioPlaybackControllerManagesGlobalSessionMetadataAndSeek() {
+        val desktopPlayer = PlatformChapterAudioPlayer()
+        SermonAudioPlaybackController.configureForTesting(desktopPlayer)
+
+        val sermon = SavedSermonRecord(
+            id = "sermon-global-play-1",
+            title = "Divine Choices",
+            createdAt = 1_700_000_000_000L,
+            localOriginalPath = "/tmp/orig.m4a",
+            localRecapPath = "/tmp/recap.mp3",
+            localVoiceFocusPath = "/tmp/vf.mp3",
+            outputMode = SermonOutputMode.BOTH,
+            originalDurationSec = 1800,
+            spokenDurationSec = 1500,
+            musicSkippedSec = 300,
+            summary = "Summary.",
+            keyTakeaway = "Takeaway.",
+            recapScript = "Script.",
+            pendingCloudSync = false,
+        )
+
+        SermonAudioPlaybackController.playTrack(sermon, SermonTrackSelection.AI_RECAP, seekSeconds = 42)
+        assertTrue(SermonAudioPlaybackController.hasActiveSession)
+        assertEquals("Divine Choices", desktopPlayer.lastMetadata?.title)
+        assertEquals("AI Studio Recap", desktopPlayer.lastMetadata?.subtitle)
+        assertEquals(ChapterAudioStatus.PLAYING, SermonAudioPlaybackController.playbackState.value.status)
+        assertEquals(42_000L, SermonAudioPlaybackController.playbackState.value.positionMs)
+
+        SermonAudioPlaybackController.togglePlayPause()
+        assertEquals(ChapterAudioStatus.PAUSED, SermonAudioPlaybackController.playbackState.value.status)
+
+        SermonAudioPlaybackController.togglePlayPause()
+        assertEquals(ChapterAudioStatus.PLAYING, SermonAudioPlaybackController.playbackState.value.status)
+
+        SermonAudioPlaybackController.clearIfDeleted("unrelated-id")
+        assertTrue(SermonAudioPlaybackController.hasActiveSession)
+
+        SermonAudioPlaybackController.clearIfDeleted("sermon-global-play-1")
+        assertFalse(SermonAudioPlaybackController.hasActiveSession)
+        assertEquals(ChapterAudioStatus.IDLE, SermonAudioPlaybackController.playbackState.value.status)
     }
 }
