@@ -19,11 +19,12 @@ import data.bible.dailyVerseRepository
 import data.bible.loadBibleBooks
 import data.bible.loadBibleVersions
 import data.config.CloudSessionManager
+import data.diagnostics.DebugLog
 import data.plans.ReadingPlanRepository
 import data.sermon.SermonRepository
+import email.kevinphillips.biblebible.DebugBuildFlag
 import email.kevinphillips.biblebible.SetSystemBarColor
 import email.kevinphillips.biblebible.cache.DriverFactory
-import io.github.aakira.napier.DebugAntilog
 import io.github.aakira.napier.Napier
 import kotlin.experimental.ExperimentalObjCRefinement
 import kotlin.native.HiddenFromObjC
@@ -53,6 +54,12 @@ fun App(modifier: Modifier = Modifier) {
         SetSystemBarColor(MaterialTheme.colors.background)
 
         LaunchedEffect(Unit) {
+            DebugLog.d(
+                "App",
+                "startup_begin",
+                "isDebug" to DebugBuildFlag.isDebug,
+                "gatewayConfigured" to CloudSessionManager.isGatewayConfigured,
+            )
             AnalyticsTracker.track("app_launch", "lifecycle")
             BibleState.restorePersistedDailyVerseHighlight()
             // Warm up the singleton SQLite driver once on IO before concurrent startup tasks access it.
@@ -98,6 +105,13 @@ fun App(modifier: Modifier = Modifier) {
 
             Napier.v("App :: LaunchedEffect", tag = "BB2452")
             isLoading.value = false
+            DebugLog.d(
+                "App",
+                "startup_complete",
+                "version" to BibleState.selectedVersion,
+                "startScreen" to if (BibleState.showHomePage) "home" else "scripture_reader",
+                "signedIn" to AuthRepository.isSignedIn,
+            )
             AnalyticsTracker.track(
                 name = "app_startup_complete",
                 category = "lifecycle",
@@ -131,21 +145,11 @@ private val napierInitialized: Boolean by lazy {
 }
 
 internal fun initializeNapier() {
-    if (BibleState.RELEASE_BUILD) {
+    if (!DebugLog.isEnabled) {
         println("Release build")
-    } else {
-        if (!napierInitialized) {
-            println("Napier initialization error: Napier is not initialized.")
-        }
+    } else if (!napierInitialized) {
+        println("Napier initialization error: Napier is not initialized.")
     }
 }
 
-internal fun configureNapier(): Boolean {
-    return try {
-        Napier.base(DebugAntilog())
-        true
-    } catch (e: Exception) {
-        e.printStackTrace()
-        false
-    }
-}
+internal fun configureNapier(): Boolean = DebugLog.ensureNapierInitialized()

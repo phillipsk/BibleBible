@@ -8,6 +8,7 @@ import data.appPrefs.DEFAULT_TUTORIAL_REMINDER_DAYS
 import data.bible.BibleState
 import data.bible.BibleVersion
 import data.bible.BibleVersions
+import data.diagnostics.DebugLog
 import data.gemini.GEMINI_MODEL
 import data.httpClientCloudGateway
 import data.notifications.VotdNotificationController
@@ -374,6 +375,7 @@ internal object CloudSessionManager {
             }
             if (!response.status.isSuccess()) {
                 Napier.w("Cloud startup config returned HTTP ${response.status.value}", tag = "CloudConfig")
+                DebugLog.w("Gateway", "config_http_error", "http" to response.status.value)
                 AnalyticsTracker.track(
                     "cloud_config_fallback",
                     "lifecycle",
@@ -392,6 +394,15 @@ internal object CloudSessionManager {
                 refreshSessionToken(client)
             }
             VotdNotificationController.applyRemindersAvailability(config.features.votdNotificationsEnabled)
+            DebugLog.d(
+                "Gateway",
+                "config_loaded",
+                "defaultVersion" to config.defaultVersion,
+                "versions" to config.supportedVersions.size,
+                "sermonEnabled" to config.features.sermonCompanionEnabled,
+                "accountsEnabled" to config.features.userAccountsEnabled,
+                "shimmer" to config.features.bookShimmerStyle,
+            )
             AnalyticsTracker.track(
                 "cloud_config_loaded",
                 "lifecycle",
@@ -406,6 +417,7 @@ internal object CloudSessionManager {
             throw e
         } catch (e: Exception) {
             Napier.w("Cloud startup config unavailable (${e::class.simpleName}); using local defaults", tag = "CloudConfig")
+            DebugLog.w("Gateway", "config_fallback", "reason" to (e::class.simpleName ?: "exception"))
             AnalyticsTracker.track(
                 "cloud_config_fallback",
                 "lifecycle",
@@ -464,9 +476,16 @@ internal object CloudSessionManager {
                 if (tokenDto.sessionToken.isNotBlank()) {
                     sessionToken = tokenDto.sessionToken
                     currentSessionTier = tokenDto.tier.ifBlank { "anon" }
+                    DebugLog.d(
+                        "Gateway",
+                        "session_token_refreshed",
+                        "tier" to currentSessionTier,
+                        "attested" to tokenDto.attested,
+                    )
                     return tokenDto.sessionToken
                 }
             }
+            DebugLog.w("Gateway", "session_token_refresh_empty", "http" to response.status.value)
             if (!attestationRequired) {
                 val configResp = withContext(Dispatchers.IO) {
                     client.get {
@@ -488,7 +507,8 @@ internal object CloudSessionManager {
             null
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DebugLog.w("Gateway", "session_token_refresh_error", "reason" to (e::class.simpleName ?: "exception"))
             null
         }
     }

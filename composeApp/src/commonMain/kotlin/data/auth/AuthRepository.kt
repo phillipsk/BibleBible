@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import data.analytics.AnalyticsTracker
 import data.config.CloudSessionManager
+import data.diagnostics.DebugLog
 import data.httpClientCloudGateway
 import data.httpClientFirebaseAuth
 import email.kevinphillips.biblebible.DebugBuildFlag
@@ -49,6 +50,7 @@ internal object AuthRepository {
         if (!DebugBuildFlag.isDebug) return
         debugAuthBypassEnabled = true
         authState = AuthState.SignedOut
+        DebugLog.d("Auth", "debug_bypass_enabled")
     }
 
     fun disableDebugBypass() {
@@ -98,6 +100,7 @@ internal object AuthRepository {
     suspend fun restoreSession() {
         if (!CloudSessionManager.isGatewayConfigured) return
         val storedRefresh = runCatching { tokenStore.getRefreshToken() }.getOrNull() ?: return
+        DebugLog.d("Auth", "restore_start")
         authState = AuthState.Loading
         try {
             ensureAuthConfigLoaded()
@@ -107,19 +110,28 @@ internal object AuthRepository {
                     tokenStore.saveRefreshToken(refreshed.refreshToken)
                 }
                 exchangeAndApplySession(refreshed.idToken)
+                DebugLog.d(
+                    "Auth",
+                    "restore_ok",
+                    "uid" to DebugLog.redactUid(currentUser?.uid),
+                    "providers" to currentUser?.providers?.joinToString(",").orEmpty(),
+                )
             } else {
+                DebugLog.w("Auth", "restore_failed", "reason" to "blank_id_token")
                 signOut()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Napier.w("Auth session restore failed: ${e.message}", tag = "AuthRepository")
+            DebugLog.w("Auth", "restore_failed", "reason" to (e.message ?: e::class.simpleName))
             signOut()
         }
     }
 
     suspend fun signUpWithEmail(email: String, password: String, displayName: String = "") {
         AnalyticsTracker.track("auth_sign_up_started", "auth", mapOf("provider" to "email"))
+        DebugLog.d("Auth", "sign_up_start", "provider" to "email", "email" to DebugLog.redactEmail(email))
         authState = AuthState.Loading
         try {
             ensureAuthConfigLoaded()
@@ -128,11 +140,13 @@ internal object AuthRepository {
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
+            DebugLog.d("Auth", "sign_in_ok", "provider" to "email", "mode" to "signup", "uid" to DebugLog.redactUid(currentUser?.uid))
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "email"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Account creation failed."
+            DebugLog.w("Auth", "sign_in_error", "provider" to "email", "mode" to "signup", "error" to msg.take(120))
             AnalyticsTracker.track(
                 "auth_sign_in_failed",
                 "auth",
@@ -144,6 +158,7 @@ internal object AuthRepository {
 
     suspend fun signInWithEmail(email: String, password: String) {
         AnalyticsTracker.track("auth_sign_in_started", "auth", mapOf("provider" to "email"))
+        DebugLog.d("Auth", "sign_in_start", "provider" to "email", "email" to DebugLog.redactEmail(email))
         authState = AuthState.Loading
         try {
             ensureAuthConfigLoaded()
@@ -152,11 +167,13 @@ internal object AuthRepository {
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
+            DebugLog.d("Auth", "sign_in_ok", "provider" to "email", "uid" to DebugLog.redactUid(currentUser?.uid))
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "email"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Email sign-in failed."
+            DebugLog.w("Auth", "sign_in_error", "provider" to "email", "error" to msg.take(120))
             AnalyticsTracker.track(
                 "auth_sign_in_failed",
                 "auth",
@@ -169,15 +186,18 @@ internal object AuthRepository {
     suspend fun sendPasswordReset(email: String): Result<Unit> = try {
         ensureAuthConfigLoaded()
         getRestClient().sendPasswordResetEmail(email)
+        DebugLog.d("Auth", "password_reset_sent", "email" to DebugLog.redactEmail(email))
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        DebugLog.w("Auth", "password_reset_error", "error" to (e.message ?: e::class.simpleName))
         Result.failure(e)
     }
 
     suspend fun signInWithGoogle(googleIdToken: String) {
         AnalyticsTracker.track("auth_sign_in_started", "auth", mapOf("provider" to "google"))
+        DebugLog.d("Auth", "sign_in_start", "provider" to "google")
         authState = AuthState.Loading
         try {
             ensureAuthConfigLoaded()
@@ -186,11 +206,13 @@ internal object AuthRepository {
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
+            DebugLog.d("Auth", "sign_in_ok", "provider" to "google", "uid" to DebugLog.redactUid(currentUser?.uid))
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "google"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Google sign-in failed."
+            DebugLog.w("Auth", "sign_in_error", "provider" to "google", "error" to msg.take(120))
             AnalyticsTracker.track(
                 "auth_sign_in_failed",
                 "auth",
@@ -202,6 +224,7 @@ internal object AuthRepository {
 
     suspend fun signInWithApple(appleIdToken: String, rawNonce: String? = null) {
         AnalyticsTracker.track("auth_sign_in_started", "auth", mapOf("provider" to "apple"))
+        DebugLog.d("Auth", "sign_in_start", "provider" to "apple")
         authState = AuthState.Loading
         try {
             ensureAuthConfigLoaded()
@@ -210,11 +233,13 @@ internal object AuthRepository {
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
+            DebugLog.d("Auth", "sign_in_ok", "provider" to "apple", "uid" to DebugLog.redactUid(currentUser?.uid))
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "apple"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Sign in with Apple failed."
+            DebugLog.w("Auth", "sign_in_error", "provider" to "apple", "error" to msg.take(120))
             AnalyticsTracker.track(
                 "auth_sign_in_failed",
                 "auth",
@@ -272,10 +297,12 @@ internal object AuthRepository {
     }
 
     suspend fun signOut() {
+        val prevUid = currentUser?.uid
         runCatching { tokenStore.clearRefreshToken() }
         debugAuthBypassEnabled = false
         CloudSessionManager.clearUserSessionToAnonymous()
         authState = AuthState.SignedOut
+        DebugLog.d("Auth", "sign_out", "prevUid" to DebugLog.redactUid(prevUid))
         runCatching { CloudSessionManager.refreshSessionToken() }
         AnalyticsTracker.track("auth_signed_out", "auth")
     }
@@ -285,6 +312,7 @@ internal object AuthRepository {
         if (token.isBlank()) {
             return Result.failure(IllegalStateException("Sign in before deleting your account."))
         }
+        val targetUid = currentUser?.uid
         return try {
             val baseUrl = CloudSessionManager.configuredGatewayUrl
             val prefix = if ("://" in baseUrl) baseUrl else "https://$baseUrl"
@@ -299,14 +327,17 @@ internal object AuthRepository {
                 }
             }
             if (!response.status.isSuccess() && response.status.value != 204) {
+                DebugLog.w("Auth", "delete_account_error", "http" to response.status.value)
                 return Result.failure(IllegalStateException("Account deletion failed (HTTP ${response.status.value})."))
             }
+            DebugLog.d("Auth", "delete_account_ok", "uid" to DebugLog.redactUid(targetUid))
             AnalyticsTracker.track("auth_account_deleted", "auth")
             signOut()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            DebugLog.w("Auth", "delete_account_error", "error" to (e.message ?: e::class.simpleName))
             Result.failure(e)
         }
     }

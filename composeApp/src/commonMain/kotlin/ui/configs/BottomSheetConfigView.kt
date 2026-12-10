@@ -147,6 +147,9 @@ internal fun BottomSheetConfigView(
                 onTimeSelected = { hour, minute ->
                     interactionNonce++
                     VotdNotificationController.updateReminderTime(hour, minute)
+                    BibleState.showSuccessToast(
+                        "Daily reminder updated to ${VotdNotificationController.formattedReminderTime}."
+                    )
                 },
                 labelColor = Color(0xFFFBD38D),
                 onMenuOpened = { interactionNonce++ },
@@ -332,8 +335,12 @@ private fun DailyVerseNotificationToggleRow(
         onInteraction()
         if (checked) {
             VotdNotificationController.onEnableRequested()
+            if (VotdNotificationController.permissionStatus != NotificationPermissionStatus.DENIED) {
+                BibleState.showSuccessToast("Daily reminder enabled for $timeLabel.")
+            }
         } else {
             VotdNotificationController.onDisableRequested()
+            BibleState.showInfoToast("Daily reminders turned off.")
         }
     }
 

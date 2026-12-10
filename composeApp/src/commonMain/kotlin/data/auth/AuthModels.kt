@@ -12,6 +12,24 @@ internal data class AuthUser(
     val providers: List<String> = emptyList(),
 )
 
+internal fun userAvatarInitials(user: AuthUser?): String {
+    val name = user?.displayName?.trim().orEmpty()
+    if (name.isNotEmpty()) {
+        val parts = name.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (parts.size >= 2) {
+            val first = parts.first().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+            val second = parts.last().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+            if (first != null && second != null) return "$first$second"
+        }
+        val single = parts.firstOrNull().orEmpty().filter { it.isLetterOrDigit() }
+        if (single.length >= 2) return single.take(2).uppercase()
+        if (single.length == 1) return single.uppercase()
+    }
+    val emailLocal = user?.email?.trim()?.substringBefore('@').orEmpty()
+    val emailChar = emailLocal.firstOrNull { it.isLetterOrDigit() }
+    return emailChar?.uppercaseChar()?.toString() ?: "BB"
+}
+
 internal sealed interface AuthState {
     data object SignedOut : AuthState
     data object Loading : AuthState

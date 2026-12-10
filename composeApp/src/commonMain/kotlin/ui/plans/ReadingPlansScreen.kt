@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import data.bible.BibleState
 import data.plans.ActivePlanReadingContext
 import data.plans.ReadingPlanDayDto
 import data.plans.ReadingPlanDto
@@ -154,8 +155,12 @@ internal fun ReadingPlansScreen(
                 val isSelected = plan.id == selectedPlan.id
                 Surface(
                     onClick = {
+                        val wasSelected = plan.id == selectedPlan.id
                         selectedPlanId = plan.id
                         scope.launch { ReadingPlanRepository.selectActivePlan(plan.id) }
+                        if (!wasSelected) {
+                            BibleState.showInfoToast("Switched to ${plan.title}.")
+                        }
                     },
                     shape = RoundedCornerShape(50),
                     color = if (isSelected) GoldAccent else Color(0xFF17293D),
@@ -293,12 +298,19 @@ internal fun ReadingPlansScreen(
                     day = day,
                     completedIds = progress.completedReadingIds,
                     onToggleReading = { reading ->
+                        val wasDone = reading.id in ReadingPlanRepository.completedReadingIds
                         scope.launch {
                             ReadingPlanRepository.toggleReadingCompletion(
                                 planId = selectedPlan.id,
                                 dayNumber = day.dayNumber,
                                 readingId = reading.id,
                             )
+                            val label = reading.label.ifBlank { "${reading.bookName} ${reading.chapter}" }
+                            if (wasDone) {
+                                BibleState.showInfoToast("Marked $label unread.")
+                            } else {
+                                BibleState.showSuccessToast("Marked $label complete.")
+                            }
                         }
                     },
                     onOpenReading = { reading ->

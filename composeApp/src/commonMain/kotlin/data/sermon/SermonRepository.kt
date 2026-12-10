@@ -7,6 +7,7 @@ import data.analytics.AnalyticsTracker
 import data.auth.AuthRepository
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
+import data.diagnostics.DebugLog
 import data.httpClientCloudGateway
 import email.kevinphillips.biblebible.cache.DriverFactory
 import email.kevinphillips.biblebible.db.BibleBibleDatabase
@@ -478,6 +479,7 @@ internal object SermonRepository {
         sermon.localVoiceFocusPath?.let { rec.deleteLocalFile(it) }
         sidecarPathFor(sermon)?.let { rec.deleteLocalFile(it) }
         store().delete(sermon.id)
+        DebugLog.d("Sermon", "delete_local", "id" to sermon.id)
         loadLocalSermons()
     }
 
@@ -498,8 +500,18 @@ internal object SermonRepository {
                 }
             } ?: return null
             if (response.status.isSuccess()) {
-                response.body<SermonQuotaStatusDto>().also { quotaStatus = it }
+                response.body<SermonQuotaStatusDto>().also {
+                    quotaStatus = it
+                    DebugLog.d(
+                        "Sermon",
+                        "quota_loaded",
+                        "tier" to it.tier,
+                        "usedWeek" to it.used.thisWeek,
+                        "maxWeek" to it.limits.maxPerWeek,
+                    )
+                }
             } else {
+                DebugLog.w("Sermon", "quota_http_error", "http" to response.status.value)
                 null
             }
         } catch (e: CancellationException) {
@@ -613,6 +625,14 @@ internal object SermonRepository {
         saveDraftRecord(baseDraft)
         activeProcessingSermonId = draftId
         processingStage = SermonProcessingStage.PREPARING_AUDIO
+        DebugLog.d(
+            "Sermon",
+            "process_start",
+            "id" to draftId,
+            "durationSec" to recorded.durationSec,
+            "bytes" to recorded.byteCount,
+            "mode" to outputMode.wireValue,
+        )
 
         return try {
             val audioBytes = withContext(Dispatchers.IO) {
@@ -724,6 +744,13 @@ internal object SermonRepository {
                     val errDto = runCatching { response.body<SermonGatewayErrorDto>() }.getOrNull()
                     val code = errDto?.code.orEmpty()
                     val msg = errDto?.error?.takeIf { it.isNotBlank() } ?: "Processing failed (HTTP ${response.status.value})."
+                    DebugLog.w(
+                        "Sermon",
+                        "process_http_error",
+                        "id" to draftId,
+                        "http" to response.status.value,
+                        "code" to code.ifEmpty { "none" },
+                    )
                     val fallback = persistFallback(msg, code)
                     val needsUpgrade = code == "anon_quota_exceeded" || code == "attestation_or_auth_required"
                     return if (SermonDebugOptions.isEffectiveDebugMode) {
@@ -801,6 +828,13 @@ internal object SermonRepository {
                 saveSidecar(saved)
                 loadLocalSermons()
                 dto.quota?.let { quotaStatus = it }
+                DebugLog.d(
+                    "Sermon",
+                    "process_ok",
+                    "id" to saved.id,
+                    "scriptureLinks" to saved.scriptureTimestamps.size,
+                    "hasRecapAudio" to (saved.localRecapPath != null),
+                )
                 AnalyticsTracker.track(
                     "sermon_processed",
                     "sermons",
@@ -814,6 +848,7 @@ internal object SermonRepository {
                 throw e
             } catch (e: Exception) {
                 val msg = e.message ?: "Unable to reach cloud gateway. Recording saved safely on this device."
+                DebugLog.w("Sermon", "process_exception", "id" to draftId, "reason" to (e.message ?: e::class.simpleName))
                 val fallback = persistFallback(msg)
                 SermonProcessOutcome.SavedLocally(fallback, msg)
             }

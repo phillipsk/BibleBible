@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import data.config.CloudSessionManager
+import data.diagnostics.DebugLog
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
 import data.appPrefs.ReadingSession
@@ -94,6 +95,8 @@ internal object BibleState {
     var showSignInDialog by mutableStateOf(false)
     var signInPromptReason by mutableStateOf<String?>(null)
     var showAccountDialog by mutableStateOf(false)
+    var signedInCoinIntroCompleted by mutableStateOf(false)
+    var guestCoinShimmerCompleted by mutableStateOf(false)
     var selectedShortsCategory by mutableStateOf("All")
     var autoDemoTourEnabled by mutableStateOf(false)
     var activePlanReading by mutableStateOf<ActivePlanReadingContext?>(null)
@@ -423,6 +426,7 @@ internal object BibleState {
         SermonAudioPlaybackController.pause()
         selectedShortsCategory = category
         showBiblicalShorts = true
+        DebugLog.d("Nav", "open_biblical_shorts", "category" to category)
         AnalyticsTracker.track(
             "shorts_feed_opened",
             "biblical_shorts",
@@ -432,6 +436,7 @@ internal object BibleState {
 
     fun closeBiblicalShorts() {
         if (showBiblicalShorts) {
+            DebugLog.d("Nav", "close_biblical_shorts", "category" to selectedShortsCategory)
             AnalyticsTracker.track(
                 "shorts_feed_closed",
                 "biblical_shorts",
@@ -442,6 +447,45 @@ internal object BibleState {
     }
 
     val snackBarChannel = Channel<String>(capacity = 1)
+    private var nextToastId: Long = 0L
+    var activeToast by mutableStateOf<AppToastMessage?>(null)
+        internal set
+    val toastChannel = Channel<AppToastMessage>(Channel.BUFFERED)
+
+    fun showToast(
+        message: String,
+        tone: AppToastTone = AppToastTone.INFO,
+        durationMs: Long = 2800L,
+    ) {
+        val clean = message.trim()
+        if (clean.isEmpty()) return
+        nextToastId += 1L
+        val toast = AppToastMessage(
+            id = nextToastId,
+            message = clean,
+            tone = tone,
+            durationMs = durationMs.coerceAtLeast(1000L),
+        )
+        activeToast = toast
+        toastChannel.trySend(toast)
+        DebugLog.d("Toast", "show", "tone" to tone.name.lowercase(), "msg" to clean.take(100))
+    }
+
+    fun showSuccessToast(message: String, durationMs: Long = 2800L) {
+        showToast(message = message, tone = AppToastTone.SUCCESS, durationMs = durationMs)
+    }
+
+    fun showInfoToast(message: String, durationMs: Long = 2600L) {
+        showToast(message = message, tone = AppToastTone.INFO, durationMs = durationMs)
+    }
+
+    fun showErrorToast(message: String, durationMs: Long = 3600L) {
+        showToast(message = message, tone = AppToastTone.ERROR, durationMs = durationMs)
+    }
+
+    fun dismissToast() {
+        activeToast = null
+    }
 
     @OptIn(ExperimentalMaterialApi::class)
     val bottomSheetScaffoldState
@@ -603,6 +647,7 @@ internal object BibleState {
         }
         showHomePage = false
         navigationGeneration += 1
+        DebugLog.d("Nav", "open_reader", "book" to book.bookId, "chapter" to chapter, "version" to selectedVersion)
         recordBrowsedSermonChapter(book, chapter)
     }
 
@@ -742,6 +787,7 @@ internal object BibleState {
         showBiblicalShorts = false
         showSermonCompanion = false
         showReadingPlans = true
+        DebugLog.d("Nav", "open_reading_plans")
         AnalyticsTracker.track("reading_plans_opened", "reading_plans")
     }
 
@@ -754,6 +800,7 @@ internal object BibleState {
         openSermonRecorderOnEntry = startRecorder
         selectedSermonIdOnEntry = sermonId
         showSermonCompanion = true
+        DebugLog.d("Nav", "open_sermon_companion", "startRecorder" to startRecorder, "sermonId" to (sermonId ?: "none"))
         AnalyticsTracker.track(
             "sermon_companion_opened",
             "sermons",
@@ -792,6 +839,7 @@ internal object BibleState {
         returnToSermonsOnBack = false
         showHomePage = true
         ReadingSession.goHome()
+        DebugLog.d("Nav", "exit_sermon_to_home")
     }
 
     internal fun minimizeSermonRecorderToHome() {
@@ -801,25 +849,33 @@ internal object BibleState {
         returnToSermonsOnBack = false
         showHomePage = true
         ReadingSession.goHome()
+        DebugLog.d("Nav", "minimize_sermon_to_home")
         AnalyticsTracker.track("sermon_recorder_minimized_to_bible", "sermons")
     }
 
     fun openSignIn(reason: String? = null) {
         signInPromptReason = reason
         showSignInDialog = true
+        DebugLog.d("Nav", "open_sign_in", "hasReason" to !reason.isNullOrBlank())
     }
 
     fun closeSignIn() {
         showSignInDialog = false
         signInPromptReason = null
+        DebugLog.d("Nav", "close_sign_in")
     }
 
-    fun handleSignedOut() {
+    fun handleSignedOut(toastMessage: String? = "Signed out.") {
         showAccountDialog = false
         hasDismissedSermonSignInGate = false
         pendingSermonEntryStartRecorder = null
+        signedInCoinIntroCompleted = false
         if (showSermonCompanion) {
             exitSermonCompanionToHome()
+        }
+        DebugLog.d("Nav", "handle_signed_out", "toast" to !toastMessage.isNullOrBlank())
+        if (!toastMessage.isNullOrBlank()) {
+            showInfoToast(toastMessage)
         }
     }
 
@@ -924,6 +980,7 @@ internal object BibleState {
         showBiblicalShorts = false
         showHomePage = true
         ReadingSession.goHome()
+        DebugLog.d("Nav", "home_click")
     }
 
     internal fun exitBiblicalShortsToHome() {
@@ -947,6 +1004,7 @@ internal object BibleState {
         showBiblicalShorts = false
         showHomePage = true
         ReadingSession.goHome()
+        DebugLog.d("Nav", "home_click")
     }
 
     internal fun navigateBackFromReader() {
@@ -991,5 +1049,6 @@ internal object BibleState {
             mapOf("message" to error.take(160)),
         )
         snackBarChannel.trySend(error)
+        showErrorToast(error)
     }
 }

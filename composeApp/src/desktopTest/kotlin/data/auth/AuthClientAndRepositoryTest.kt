@@ -2,6 +2,7 @@ package data.auth
 
 import data.AppHttpClientConfig
 import data.bible.BibleState
+import data.diagnostics.DebugLog
 import data.config.CloudAuthConfigDto
 import data.config.CloudFeatureFlagsDto
 import data.config.CloudRuntimeConfigDto
@@ -41,6 +42,8 @@ class AuthClientAndRepositoryTest {
         DebugBuildFlag.overrideForTesting = null
         AuthRepository.resetForTesting()
         CloudSessionManager.resetForTesting()
+        BibleState.dismissToast()
+        while (BibleState.toastChannel.tryReceive().isSuccess) { }
     }
 
     private fun configureTestGateway(userProviders: List<String> = listOf("email")): Pair<MockEngine, List<String>> {
@@ -481,7 +484,32 @@ class AuthClientAndRepositoryTest {
             assertTrue(BibleState.showSignInDialog)
         } finally {
             BibleState.closeSignIn()
-            BibleState.handleSignedOut()
+            BibleState.handleSignedOut(toastMessage = null)
+            BibleState.dismissToast()
         }
+    }
+
+    @Test
+    fun debugLogRedactsIdentifiersAndFormatsSingleLine() {
+        assertEquals("JrOtLu...", DebugLog.redactUid("JrOtLu8YRPdrLOLRNsFsQAwsYQm1"))
+        assertEquals("none", DebugLog.redactUid("  "))
+        assertEquals("m***@privaterelay.appleid.com", DebugLog.redactEmail("mt6t7p2s57@privaterelay.appleid.com"))
+        assertEquals("k***@aol.com", DebugLog.redactEmail("kp12@aol.com"))
+        assertEquals(
+            "[BB][Auth] sign_in_ok provider=apple uid=JrOtLu...",
+            DebugLog.format("Auth", "sign_in_ok", "provider" to "apple", "uid" to "JrOtLu..."),
+        )
+    }
+
+    @Test
+    fun userAvatarInitialsHandlesFullNameSingleNameAndEmailFallback() {
+        assertEquals("KP", userAvatarInitials(AuthUser(uid = "1", displayName = "Kevin Phillips")))
+        assertEquals("KE", userAvatarInitials(AuthUser(uid = "2", displayName = "Kevin")))
+        assertEquals(
+            "M",
+            userAvatarInitials(AuthUser(uid = "3", email = "mt6t7p2s57@privaterelay.appleid.com")),
+        )
+        assertEquals("BB", userAvatarInitials(AuthUser(uid = "4")))
+        assertEquals("BB", userAvatarInitials(null))
     }
 }

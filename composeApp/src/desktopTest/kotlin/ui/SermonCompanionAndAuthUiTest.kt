@@ -43,12 +43,14 @@ import kotlinx.serialization.json.Json
 import ui.audio.ChapterAudioStatus
 import ui.audio.PlatformChapterAudioPlayer
 import ui.auth.AccountDialog
+import ui.auth.ProfileDrawerOverlay
 import ui.auth.SignInDialog
 import ui.sermon.ActiveSermonPlaybackBar
 import ui.sermon.ActiveSermonRecordingBar
 import ui.sermon.SermonCompanionScreen
 import ui.sermon.SermonRecorderView
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,6 +59,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class SermonCompanionAndAuthUiTest {
 
+    @BeforeTest
     @AfterTest
     fun resetState() {
         DebugBuildFlag.overrideForTesting = null
@@ -73,6 +76,12 @@ class SermonCompanionAndAuthUiTest {
         BibleState.hasDismissedSermonSignInGate = false
         BibleState.showSignInDialog = false
         BibleState.signInPromptReason = null
+        BibleState.showAccountDialog = false
+        BibleState.signedInCoinIntroCompleted = false
+        BibleState.guestCoinShimmerCompleted = false
+        BibleState.sortAZ = false
+        BibleState.dismissToast()
+        while (BibleState.toastChannel.tryReceive().isSuccess) { }
     }
 
     private fun testVerseRepo(): DailyVerseRepository {
@@ -194,13 +203,70 @@ class SermonCompanionAndAuthUiTest {
             }
         }
 
-        listOf("home_top_rec_btn", "home_top_account_btn", "book_sort_segmented_toggle").forEach { tag ->
+        listOf(
+            "home_top_account_btn",
+            "home_top_rec_btn",
+            "home_top_sign_in_btn",
+            "book_sort_segmented_toggle",
+        ).forEach { tag ->
             val node = onNodeWithTag(tag)
             node.assertIsDisplayed()
             val bounds = node.getUnclippedBoundsInRoot()
+            assertTrue(bounds.left >= 0.dp, "$tag clipped past left edge: $bounds")
             assertTrue(bounds.right > bounds.left, "$tag had zero width: $bounds")
             assertTrue(bounds.right <= 360.dp, "$tag clipped past 360dp: $bounds")
         }
+    }
+
+    @Test
+    fun scrollingPastStudyHeadingDocksSortToggleIntoTopBar() = runComposeUiTest {
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(
+                    homeBlendLayout = "blend_1",
+                    homeSundayBannerEnabled = false,
+                    sermonCompanionEnabled = true,
+                    userAccountsEnabled = true,
+                    biblicalShortsEnabled = true,
+                    readingPlansEnabled = true,
+                    bookShimmerStyle = "none",
+                ),
+            )
+        )
+        BibleState.updateBooks(Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON))
+
+        var gridStateRef: androidx.compose.foundation.lazy.grid.LazyGridState? = null
+        setContent {
+            BibleBibleTheme {
+                val state = rememberLazyGridState()
+                gridStateRef = state
+                Box(Modifier.size(360.dp, 740.dp)) {
+                    BibleHomeContent(
+                        gridState = state,
+                        verseRepository = testVerseRepo(),
+                        isSundayOverride = false,
+                    )
+                }
+            }
+        }
+
+        onNodeWithTag("home_top_rec_btn").assertIsDisplayed()
+        onNodeWithTag("home_top_sign_in_btn").assertIsDisplayed()
+        onNodeWithTag("study_heading_row").assertIsDisplayed()
+        onNodeWithTag("book_sort_segmented_toggle").assertIsDisplayed()
+        onNodeWithTag("home_top_docked_sort_slot").assertDoesNotExist()
+
+        runOnIdle {
+            kotlinx.coroutines.runBlocking {
+                gridStateRef!!.scrollToItem(4)
+            }
+        }
+        waitForIdle()
+
+        onNodeWithTag("home_top_docked_sort_slot").assertIsDisplayed()
+        val dockedBounds = onNodeWithTag("book_sort_segmented_toggle").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(dockedBounds.right <= 360.dp, "Docked sort toggle clipped past 360dp: $dockedBounds")
+        onNodeWithTag("home_top_sign_in_btn").assertDoesNotExist()
     }
 
     @Test
@@ -537,5 +603,113 @@ class SermonCompanionAndAuthUiTest {
         waitUntil(timeoutMillis = 3000) { signedOutCalled && dismissed }
         assertTrue(signedOutCalled)
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun profileDrawerShowsSignedInStateQuotaAndSignsOutWithToast() = runComposeUiTest {
+        CloudSessionManager.overrideGatewayUrlForTesting("")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(
+                    sermonCompanionEnabled = true,
+                    userAccountsEnabled = true,
+                    bookShimmerStyle = "none",
+                ),
+            )
+        )
+        var drawerVisible by mutableStateOf(true)
+        var signedOutCalled = false
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(412.dp, 860.dp)) {
+                    ProfileDrawerOverlay(
+                        visible = drawerVisible,
+                        user = AuthUser(
+                            uid = "uid-kp-1",
+                            email = "phillipskevin386@gmail.com",
+                            displayName = "Kevin Phillips",
+                            providers = listOf("apple.com"),
+                        ),
+                        onOpenSignIn = {},
+                        onOpenSermons = {},
+                        onSignedOut = {
+                            signedOutCalled = true
+                            BibleState.handleSignedOut("Signed out.")
+                        },
+                        onAccountDeleted = {},
+                        onDismissRequest = { drawerVisible = false },
+                    )
+                    AppToastOverlay(
+                        toast = BibleState.activeToast,
+                        onDismiss = { BibleState.dismissToast() },
+                    )
+                }
+            }
+        }
+
+        onNodeWithTag("profile_drawer").assertIsDisplayed()
+        onNodeWithText("Kevin Phillips").assertIsDisplayed()
+        onNodeWithText("KP").assertIsDisplayed()
+        onNodeWithText("Signed In").assertIsDisplayed()
+        onNodeWithText("Apple").assertIsDisplayed()
+        onNodeWithTag("profile_drawer_sermons_btn").assertIsDisplayed()
+        onNodeWithTag("account_sign_out_btn").performClick()
+
+        waitUntil(timeoutMillis = 3000) { signedOutCalled && !drawerVisible }
+        assertEquals("Signed out.", BibleState.activeToast?.message)
+        onNodeWithTag("app_toast_banner").assertIsDisplayed()
+        onNodeWithText("Signed out.").assertIsDisplayed()
+    }
+
+    @Test
+    fun profileDrawerGuestModeOpensSignIn() = runComposeUiTest {
+        var drawerVisible by mutableStateOf(true)
+        var openSignInCalled = false
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(412.dp, 860.dp)) {
+                    ProfileDrawerOverlay(
+                        visible = drawerVisible,
+                        user = null,
+                        onOpenSignIn = { openSignInCalled = true },
+                        onOpenSermons = {},
+                        onSignedOut = {},
+                        onAccountDeleted = {},
+                        onDismissRequest = { drawerVisible = false },
+                    )
+                }
+            }
+        }
+
+        onNodeWithTag("profile_drawer").assertIsDisplayed()
+        onNodeWithText("Guest Mode").assertIsDisplayed()
+        onNodeWithTag("profile_drawer_sign_in_btn").performClick()
+
+        runOnIdle {
+            assertTrue(openSignInCalled)
+            assertFalse(drawerVisible)
+        }
+    }
+
+    @Test
+    fun appToastOverlayDisplaysSuccessAndErrorToasts() = runComposeUiTest {
+        setContent {
+            BibleBibleTheme {
+                Box(Modifier.size(412.dp, 200.dp)) {
+                    AppToastOverlay(
+                        toast = BibleState.activeToast,
+                        onDismiss = { BibleState.dismissToast() },
+                    )
+                }
+            }
+        }
+
+        onNodeWithTag("app_toast_banner").assertDoesNotExist()
+        runOnIdle { BibleState.showSuccessToast("Daily reminder enabled for 6:00 AM.") }
+        onNodeWithTag("app_toast_banner").assertIsDisplayed()
+        onNodeWithText("Daily reminder enabled for 6:00 AM.").assertIsDisplayed()
+
+        runOnIdle { BibleState.showErrorToast("Network unavailable.") }
+        onNodeWithText("Network unavailable.").assertIsDisplayed()
     }
 }

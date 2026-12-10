@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.auth.AuthRepository
+import data.bible.BibleState
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
 import data.sermon.SavedSermonRecord
@@ -222,11 +223,13 @@ internal fun SermonCompanionScreen(
                     showRecorder = false
                     showLibrary = false
                     selectedSermon = outcome.sermon
+                    BibleState.showSuccessToast("AI sermon recap ready.")
                 }
                 is SermonProcessOutcome.SavedLocally -> {
                     showRecorder = false
                     showLibrary = false
                     selectedSermon = outcome.sermon
+                    BibleState.showSuccessToast("Sermon saved to this device.")
                 }
                 is SermonProcessOutcome.QuotaExceeded -> {
                     if (outcome.requiresSignInUpgrade && !isSignedIn) {
@@ -676,25 +679,31 @@ internal fun SermonCompanionScreen(
                                                         SermonAudioPlaybackController.syncUpdatedSermon(outcome.sermon)
                                                         selectedSermon = outcome.sermon
                                                         showLibrary = false
+                                                        BibleState.showSuccessToast("AI sermon recap ready.")
                                                     }
                                                     is SermonProcessOutcome.SavedLocally -> {
                                                         selectedSermon = outcome.sermon
                                                         showLibrary = false
+                                                        BibleState.showSuccessToast("Sermon saved to this device.")
                                                     }
                                                     is SermonProcessOutcome.QuotaExceeded -> {
                                                         selectedSermon = outcome.savedSermon ?: item
                                                         showLibrary = false
                                                         if (outcome.requiresSignInUpgrade && !isSignedIn) {
                                                             onRequestSignIn(outcome.message)
+                                                        } else {
+                                                            BibleState.showErrorToast(outcome.message)
                                                         }
                                                     }
                                                     is SermonProcessOutcome.NonSermonRejected -> {
                                                         selectedSermon = outcome.savedSermon ?: item
                                                         showLibrary = false
+                                                        BibleState.showErrorToast(outcome.message)
                                                     }
                                                     is SermonProcessOutcome.Error -> {
                                                         selectedSermon = outcome.savedSermon ?: item
                                                         showLibrary = false
+                                                        BibleState.showErrorToast(outcome.message)
                                                     }
                                                 }
                                             }
@@ -737,6 +746,7 @@ internal fun SermonCompanionScreen(
                                         if (selectedSermon?.id == item.id) {
                                             selectedSermon = SermonRepository.savedSermons.firstOrNull()
                                         }
+                                        BibleState.showInfoToast("Sermon removed.")
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, Color(0x44F48B8B)),
@@ -848,9 +858,30 @@ internal fun SermonCompanionScreen(
                                             val outcome = SermonRepository.retrySavedSermon(activeSermon)
                                             retrying = false
                                             when (outcome) {
-                                                is SermonProcessOutcome.Success -> selectedSermon = outcome.sermon
-                                                is SermonProcessOutcome.SavedLocally -> selectedSermon = outcome.sermon
-                                                else -> selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id } ?: selectedSermon
+                                                is SermonProcessOutcome.Success -> {
+                                                    selectedSermon = outcome.sermon
+                                                    BibleState.showSuccessToast("AI sermon recap ready.")
+                                                }
+                                                is SermonProcessOutcome.SavedLocally -> {
+                                                    selectedSermon = outcome.sermon
+                                                    BibleState.showSuccessToast("Sermon saved to this device.")
+                                                }
+                                                is SermonProcessOutcome.QuotaExceeded -> {
+                                                    selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id } ?: selectedSermon
+                                                    if (outcome.requiresSignInUpgrade && !isSignedIn) {
+                                                        onRequestSignIn(outcome.message)
+                                                    } else {
+                                                        BibleState.showErrorToast(outcome.message)
+                                                    }
+                                                }
+                                                is SermonProcessOutcome.NonSermonRejected -> {
+                                                    selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id } ?: selectedSermon
+                                                    BibleState.showErrorToast(outcome.message)
+                                                }
+                                                is SermonProcessOutcome.Error -> {
+                                                    selectedSermon = SermonRepository.savedSermons.firstOrNull { it.id == activeSermon.id } ?: selectedSermon
+                                                    BibleState.showErrorToast(outcome.message)
+                                                }
                                             }
                                         }
                                     },
@@ -1245,6 +1276,7 @@ internal fun SermonCompanionScreen(
                                 SermonRepository.deleteLocalSermon(activeSermon)
                                 selectedSermon = SermonRepository.savedSermons.firstOrNull()
                                 showLibrary = true
+                                BibleState.showInfoToast("Sermon removed.")
                             },
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, Color(0x44F48B8B)),

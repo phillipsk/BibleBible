@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -116,6 +117,7 @@ import data.bible.dailyVerseRepository
 import data.bible.bibleBooksFull
 import data.bible.isLocalSunday
 import data.config.CloudSessionManager
+import data.notifications.NotificationPermissionStatus
 import data.notifications.VotdNotificationController
 import data.notifications.parseVerseRange
 import data.plans.ReadingPlanRepository
@@ -130,15 +132,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import ui.auth.AccountDialog
+import ui.auth.ProfileDrawerOverlay
 import ui.auth.SignInDialog
 import ui.configs.BibleBibleTopBar
 import ui.configs.BottomSheetConfigView
 import ui.configs.DailyReminderTimePickerRow
 import ui.configs.FloatingHomeTopBar
 import ui.configs.HomeTopBarHeight
+import ui.configs.home.SortBibleBooksToggle
 import ui.plans.ReadingPlanBannerCard
 import ui.plans.ReadingPlanTwinCard
 import ui.plans.ReadingPlansScreen
@@ -161,7 +165,6 @@ internal fun BibleHomeScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val localScaffoldState = remember { scaffoldState }
-    val channel = remember { BibleState.snackBarChannel }
 
     LaunchedEffect(BibleState.showHomePage) {
         localScaffoldState.bottomSheetState.collapse()
@@ -208,8 +211,12 @@ internal fun BibleHomeScreen(
 
     LaunchedEffect(Unit) {
         VotdNotificationController.refresh()
-        channel.receiveAsFlow().collect { errorMsg ->
-            localScaffoldState.snackbarHostState.showSnackbar(message = errorMsg)
+        BibleState.toastChannel.receiveAsFlow().collectLatest { msg ->
+            BibleState.activeToast = msg
+            delay(msg.durationMs)
+            if (BibleState.activeToast?.id == msg.id) {
+                BibleState.activeToast = null
+            }
         }
     }
 
@@ -284,7 +291,14 @@ internal fun BibleHomeScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Button(
-                            onClick = { VotdNotificationController.onEnableRequested() },
+                            onClick = {
+                                VotdNotificationController.onEnableRequested()
+                                if (VotdNotificationController.permissionStatus != NotificationPermissionStatus.DENIED) {
+                                    BibleState.showSuccessToast(
+                                        "Daily reminder set for ${VotdNotificationController.formattedReminderTime}."
+                                    )
+                                }
+                            },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 backgroundColor = Color(0xFFFBD38D),
@@ -578,7 +592,13 @@ internal fun BibleHomeScreen(
                     }
                 }
 
-                if (SermonRecordingController.isRecording && !BibleState.showSermonCompanion) {
+                val isRecordingBarVisible = SermonRecordingController.isRecording && !BibleState.showSermonCompanion
+                val isPlaybackBarVisible = !isRecordingBarVisible &&
+                    SermonAudioPlaybackController.hasActiveSession &&
+                    !BibleState.showSermonCompanion &&
+                    !BibleState.showBiblicalShorts
+
+                if (isRecordingBarVisible) {
                     ActiveSermonRecordingBar(
                         onOpenRecorder = { BibleState.openSermonCompanion(startRecorder = true) },
                         onStopNow = {
@@ -590,10 +610,7 @@ internal fun BibleHomeScreen(
                             .navigationBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     )
-                } else if (SermonAudioPlaybackController.hasActiveSession &&
-                    !BibleState.showSermonCompanion &&
-                    !BibleState.showBiblicalShorts
-                ) {
+                } else if (isPlaybackBarVisible) {
                     ActiveSermonPlaybackBar(
                         onOpenSermon = { sermonId ->
                             BibleState.openSermonCompanion(startRecorder = false, sermonId = sermonId)
@@ -628,14 +645,15 @@ internal fun BibleHomeScreen(
                     )
                 }
 
-                val signedInUser = AuthRepository.currentUser
-                if (BibleState.showAccountDialog && signedInUser != null) {
-                    AccountDialog(
-                        user = signedInUser,
-                        onSignedOut = { BibleState.handleSignedOut() },
-                        onDismissRequest = { BibleState.showAccountDialog = false },
-                    )
-                }
+                ProfileDrawerOverlay(
+                    visible = BibleState.showAccountDialog,
+                    user = AuthRepository.currentUser,
+                    onOpenSignIn = { BibleState.openSignIn() },
+                    onOpenSermons = { BibleState.requestOpenSermonCompanion(startRecorder = false) },
+                    onSignedOut = { BibleState.handleSignedOut("Signed out.") },
+                    onAccountDeleted = { BibleState.handleSignedOut("Account deleted.") },
+                    onDismissRequest = { BibleState.showAccountDialog = false },
+                )
 
                 AnimatedVisibility(
                     visible = showChapterPreview,
@@ -652,6 +670,13 @@ internal fun BibleHomeScreen(
                         )
                     }
                 }
+
+                AppToastOverlay(
+                    toast = BibleState.activeToast,
+                    onDismiss = { BibleState.dismissToast() },
+                    bottomPadding = if (isRecordingBarVisible || isPlaybackBarVisible) 86.dp else 20.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         },
     )
@@ -680,6 +705,17 @@ internal fun BibleHomeContent(
     val glassProgress by remember(gridState, fadeDistance) {
         derivedStateOf { homeBarGlassProgress(gridState, fadeDistance) }
     }
+    val dockSortInTopBar by remember(gridState) {
+        derivedStateOf {
+            val visibleItems = gridState.layoutInfo.visibleItemsInfo
+            val headingInfo = visibleItems.firstOrNull { it.key == StudyHeadingKey }
+            when {
+                headingInfo != null -> headingInfo.offset.y <= 0
+                visibleItems.isEmpty() -> false
+                else -> visibleItems.first().index > 1
+            }
+        }
+    }
     val version = BibleState.selectedVersion
     val dailyVerse = if (CloudSessionManager.verseOfTheDayEnabled) rememberDailyVerse(version, verseRepository) else null
     val refreshing = dailyVerse?.refreshing == true
@@ -697,6 +733,7 @@ internal fun BibleHomeContent(
             lazyGridState = gridState,
             visible = true,
             topChromePadding = topInset + HomeTopBarHeight,
+            hideInlineSortToggle = dockSortInTopBar,
             header = { windowMetrics ->
                 val showShorts = CloudSessionManager.biblicalShortsEnabled
                 val showPlans = CloudSessionManager.readingPlansEnabled
@@ -862,7 +899,10 @@ internal fun BibleHomeContent(
         )
       }
     }
-    FloatingHomeTopBar(progress = { glassProgress })
+    FloatingHomeTopBar(
+        progress = { glassProgress },
+        dockSortInTopBar = dockSortInTopBar,
+    )
     }
 }
 
@@ -896,6 +936,7 @@ internal fun BibleBookList(
     lazyGridState: LazyGridState = rememberLazyGridState(),
     visible: Boolean = BibleState.showHomePage,
     topChromePadding: Dp = 0.dp,
+    hideInlineSortToggle: Boolean = false,
     header: (@Composable (windowMetrics: AdaptiveWindowMetrics) -> Unit)? = null,
 ) {
     val shimmerStyle = CloudSessionManager.bookShimmerStyle
@@ -996,17 +1037,49 @@ internal fun BibleBookList(
                     if (header != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) { header(windowMetrics) }
                         item(key = StudyHeadingKey, span = { GridItemSpan(maxLineSpan) }) {
-                            Text(
-                                text = "Study the Word",
-                                style = TextStyle(
-                                    fontFamily = MaterialTheme.typography.h1.fontFamily,
-                                    letterSpacing = 1.8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 23.sp,
-                                    color = Color.White,
-                                ),
-                                modifier = Modifier.padding(top = 2.dp, bottom = 12.dp, start = 4.dp)
+                            val inlineSortAlpha by animateFloatAsState(
+                                targetValue = if (hideInlineSortToggle) 0f else 1f,
+                                animationSpec = tween(180),
+                                label = "inline_sort_alpha",
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp, bottom = 12.dp, start = 4.dp, end = 4.dp)
+                                    .testTag("study_heading_row"),
+                            ) {
+                                Text(
+                                    text = "Study the Word",
+                                    style = TextStyle(
+                                        fontFamily = MaterialTheme.typography.h1.fontFamily,
+                                        letterSpacing = 1.8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 23.sp,
+                                        color = Color.White,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                Box(
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = inlineSortAlpha
+                                        translationY = -(1f - inlineSortAlpha) * 6.dp.toPx()
+                                    },
+                                ) {
+                                    SortBibleBooksToggle(
+                                        compact = false,
+                                        enabled = !hideInlineSortToggle,
+                                        testTagValue = if (!hideInlineSortToggle) {
+                                            "book_sort_segmented_toggle"
+                                        } else {
+                                            "study_heading_sort_hidden"
+                                        },
+                                    )
+                                }
+                            }
                         }
                         if (CloudSessionManager.elasticSearchEnabled) {
                             item(key = "elastic_search_bar", span = { GridItemSpan(maxLineSpan) }) {

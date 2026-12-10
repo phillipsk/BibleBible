@@ -56,6 +56,7 @@ import data.analytics.AnalyticsTracker
 import data.auth.AuthRepository
 import data.auth.AuthState
 import data.auth.PlatformOAuthProvider
+import data.bible.BibleState
 import data.config.CloudSessionManager
 import data.sermon.SermonDebugOptions
 import email.kevinphillips.biblebible.DebugBuildFlag
@@ -75,6 +76,8 @@ internal fun SignInDialog(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var localNotice by remember { mutableStateOf<String?>(null) }
+    val wasSignedInOnOpen = remember { AuthRepository.isSignedIn }
+    var submittedCreateAccount by remember { mutableStateOf(false) }
 
     val authState = AuthRepository.authState
     val isLoading = authState is AuthState.Loading
@@ -82,6 +85,17 @@ internal fun SignInDialog(
 
     LaunchedEffect(authState) {
         if (authState is AuthState.SignedIn) {
+            if (!wasSignedInOnOpen) {
+                val user = authState.user
+                val label = user.displayName?.takeIf { it.isNotBlank() }
+                    ?: user.email?.takeIf { it.isNotBlank() }
+                val message = when {
+                    submittedCreateAccount -> "Account created. Welcome to BibleBible."
+                    label != null -> "Signed in as $label."
+                    else -> "Signed in successfully."
+                }
+                BibleState.showSuccessToast(message)
+            }
             onDismissRequest()
         }
     }
@@ -243,7 +257,9 @@ internal fun SignInDialog(
                                     scope.launch {
                                         AuthRepository.sendPasswordReset(target)
                                             .onSuccess {
-                                                localNotice = "Password reset link sent to $target."
+                                                val msg = "Password reset link sent to $target."
+                                                localNotice = msg
+                                                BibleState.showInfoToast(msg)
                                             }
                                             .onFailure { err ->
                                                 localNotice = err.message ?: "Unable to send reset email."
@@ -274,6 +290,7 @@ internal fun SignInDialog(
                             return@Button
                         }
                         localNotice = null
+                        submittedCreateAccount = isCreateAccount
                         scope.launch {
                             if (isCreateAccount) {
                                 AuthRepository.signUpWithEmail(cleanEmail, password, displayName)
@@ -343,6 +360,7 @@ internal fun SignInDialog(
                             enabled = !isLoading,
                             onClick = {
                                 localNotice = null
+                                submittedCreateAccount = false
                                 AuthRepository.clearError()
                                 scope.launch {
                                     PlatformOAuthProvider.requestAppleIdToken()
@@ -377,6 +395,7 @@ internal fun SignInDialog(
                             enabled = !isLoading,
                             onClick = {
                                 localNotice = null
+                                submittedCreateAccount = false
                                 AuthRepository.clearError()
                                 scope.launch {
                                     var resolvedClientId = CloudSessionManager.authConfig?.googleWebClientId.orEmpty()
@@ -487,6 +506,7 @@ internal fun SignInDialog(
                         enabled = !isLoading,
                         onClick = {
                             AuthRepository.enableDebugBypass()
+                            BibleState.showInfoToast("V3 Debug: Sign-in bypassed for testing.")
                             onDismissRequest()
                         },
                         modifier = Modifier

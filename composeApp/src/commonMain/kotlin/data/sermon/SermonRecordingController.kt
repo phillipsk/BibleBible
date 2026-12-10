@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import data.analytics.AnalyticsTracker
 import data.bible.currentTimeMillis
+import data.diagnostics.DebugLog
 
 internal data class StoppedSermonCapture(
     val file: RecordedSermonFile,
@@ -55,6 +56,7 @@ internal object SermonRecordingController {
                 activeFilePath = path
                 startedAtMs = nowMs
                 errorMessage = null
+                DebugLog.d("Sermon", "record_start", "sermonId" to sermonId, "mode" to selectedMode.wireValue)
                 AnalyticsTracker.track("sermon_recording_started", "sermons")
             }
             .onFailure { err ->
@@ -63,6 +65,7 @@ internal object SermonRecordingController {
                 activeFilePath = null
                 startedAtMs = 0L
                 errorMessage = err.message ?: "Unable to access microphone."
+                DebugLog.w("Sermon", "record_start_error", "reason" to errorMessage)
             }
     }
 
@@ -121,10 +124,19 @@ internal object SermonRecordingController {
                 bookmarks = userBookmarks.toList(),
                 browsedScriptures = browsedScriptures.toList(),
             )
+            DebugLog.d(
+                "Sermon",
+                "record_stop",
+                "durationSec" to file.durationSec,
+                "bytes" to file.byteCount,
+                "bookmarks" to capture.bookmarks.size,
+                "browsedScriptures" to capture.browsedScriptures.size,
+            )
             clearActiveSessionState()
             return Result.success(capture)
         }
         errorMessage = result.exceptionOrNull()?.message ?: "Unable to stop active recording."
+        DebugLog.w("Sermon", "record_stop_error", "reason" to errorMessage)
         return Result.failure(result.exceptionOrNull() ?: IllegalStateException("Unable to stop active recording."))
     }
 
