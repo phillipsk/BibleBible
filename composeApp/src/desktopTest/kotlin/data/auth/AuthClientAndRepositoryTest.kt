@@ -247,4 +247,111 @@ class AuthClientAndRepositoryTest {
         AuthRepository.disableDebugBypass()
         assertFalse(AuthRepository.debugAuthBypassEnabled)
     }
+
+    @Test
+    fun sessionExchangeReplacesExistingAnonAuthorizationHeaderAndSendsBodyIdToken() = runTest {
+        val capturedAuthHeaders = mutableListOf<List<String>>()
+        val capturedSessionBodies = mutableListOf<GatewayAuthSessionRequestDto>()
+
+        CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                schemaVersion = 6,
+                sessionToken = "existing-anon-jwt-123",
+                auth = CloudAuthConfigDto(
+                    enabled = true,
+                    firebaseApiKey = "test-firebase-api-key",
+                    providers = listOf("google", "apple", "email"),
+                    emailPasswordEnabled = true,
+                    googleWebClientId = "google-web-client-id",
+                    appleServicesId = "email.kevinphillips.biblebible.signin",
+                ),
+            )
+        )
+
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            when {
+                path.endsWith(":signUp") -> respond(
+                    Json.encodeToString(
+                        FirebaseSignInResponseDto(
+                            idToken = "fb-id-signup-tok",
+                            refreshToken = "fb-refresh-1",
+                            localId = "uid-1",
+                            email = "kp12@aol.com",
+                        )
+                    ),
+                    HttpStatusCode.OK,
+                    jsonHeaders,
+                )
+                path.endsWith(":signInWithIdp") -> {
+                    val bodyText = (request.body as? TextContent)?.text.orEmpty()
+                    val isApple = "apple.com" in bodyText
+                    respond(
+                        Json.encodeToString(
+                            FirebaseSignInResponseDto(
+                                idToken = if (isApple) "fb-id-apple-tok" else "fb-id-google-tok",
+                                refreshToken = "fb-refresh-oauth",
+                                localId = if (isApple) "uid-apple-1" else "uid-google-1",
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                }
+                path == ProtectedEndpoints.authSessionPath() -> {
+                    capturedAuthHeaders += request.headers.getAll(HttpHeaders.Authorization).orEmpty()
+                    val rawBody = (request.body as? TextContent)?.text.orEmpty()
+                    capturedSessionBodies += Json { ignoreUnknownKeys = true }
+                        .decodeFromString<GatewayAuthSessionRequestDto>(rawBody)
+                    respond(
+                        Json.encodeToString(
+                            GatewayAuthSessionResponseDto(
+                                sessionToken = "gw-user-jwt-ok",
+                                user = GatewayUserDto(uid = "uid-1", email = "kp12@aol.com"),
+                            )
+                        ),
+                        HttpStatusCode.OK,
+                        jsonHeaders,
+                    )
+                }
+                else -> error("Unexpected request: $path")
+            }
+        }
+
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        val restClient = FirebaseAuthRestClient(http) { CloudSessionManager.authConfig?.firebaseApiKey.orEmpty() }
+        AuthRepository.configureForTesting(restClient, SecureTokenStore(), http)
+
+        AuthRepository.signUpWithEmail("kp12@aol.com", "Pass1234!")
+        assertIs<AuthState.SignedIn>(AuthRepository.authState)
+
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                schemaVersion = 6,
+                sessionToken = "existing-anon-jwt-123",
+                auth = CloudSessionManager.authConfig,
+            )
+        )
+        AuthRepository.signInWithApple("apple/raw+id=token", "nonce/123+abc")
+        assertIs<AuthState.SignedIn>(AuthRepository.authState)
+
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                schemaVersion = 6,
+                sessionToken = "existing-anon-jwt-123",
+                auth = CloudSessionManager.authConfig,
+            )
+        )
+        AuthRepository.signInWithGoogle("google/raw+id=token")
+        assertIs<AuthState.SignedIn>(AuthRepository.authState)
+
+        assertEquals(3, capturedAuthHeaders.size)
+        assertEquals(listOf("Bearer fb-id-signup-tok"), capturedAuthHeaders[0])
+        assertEquals(listOf("Bearer fb-id-apple-tok"), capturedAuthHeaders[1])
+        assertEquals(listOf("Bearer fb-id-google-tok"), capturedAuthHeaders[2])
+        assertEquals("fb-id-signup-tok", capturedSessionBodies[0].idToken)
+        assertEquals("fb-id-apple-tok", capturedSessionBodies[1].idToken)
+        assertEquals("fb-id-google-tok", capturedSessionBodies[2].idToken)
+    }
 }

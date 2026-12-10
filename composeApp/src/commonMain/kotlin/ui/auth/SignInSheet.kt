@@ -47,10 +47,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import data.analytics.AnalyticsTracker
 import data.auth.AuthRepository
 import data.auth.AuthState
 import data.auth.PlatformOAuthProvider
@@ -71,6 +73,7 @@ internal fun SignInDialog(
     var displayName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var localNotice by remember { mutableStateOf<String?>(null) }
 
     val authState = AuthRepository.authState
@@ -105,12 +108,14 @@ internal fun SignInDialog(
                 .widthIn(max = 420.dp)
                 .testTag("sign_in_dialog"),
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp),
+                ) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -202,8 +207,21 @@ internal fun SignInDialog(
                     },
                     label = { Text("Password") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        TextButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            modifier = Modifier.testTag("sign_in_password_visibility_toggle"),
+                        ) {
+                            Text(
+                                text = if (passwordVisible) "Hide" else "Show",
+                                color = gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    },
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -239,20 +257,6 @@ internal fun SignInDialog(
                     }
                 } else {
                     Spacer(modifier = Modifier.height(10.dp))
-                }
-
-                val feedback = authError ?: localNotice
-                if (!feedback.isNullOrBlank()) {
-                    Text(
-                        text = feedback,
-                        color = if (authError != null) Color(0xFFF48B8B) else gold,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .testTag("sign_in_feedback_text"),
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -338,13 +342,21 @@ internal fun SignInDialog(
                         OutlinedButton(
                             enabled = !isLoading,
                             onClick = {
+                                localNotice = null
+                                AuthRepository.clearError()
                                 scope.launch {
                                     PlatformOAuthProvider.requestAppleIdToken()
                                         .onSuccess { cred ->
                                             AuthRepository.signInWithApple(cred.idToken, cred.rawNonce)
                                         }
                                         .onFailure { err ->
-                                            localNotice = err.message ?: "Apple sign-in cancelled."
+                                            val errMsg = err.message ?: "Apple sign-in cancelled."
+                                            localNotice = errMsg
+                                            AnalyticsTracker.track(
+                                                "auth_oauth_provider_failed",
+                                                "auth",
+                                                mapOf("provider" to "apple", "reason" to errMsg.take(120)),
+                                            )
                                         }
                                 }
                             },
@@ -364,6 +376,8 @@ internal fun SignInDialog(
                         OutlinedButton(
                             enabled = !isLoading,
                             onClick = {
+                                localNotice = null
+                                AuthRepository.clearError()
                                 scope.launch {
                                     var resolvedClientId = CloudSessionManager.authConfig?.googleWebClientId.orEmpty()
                                     if (resolvedClientId.isBlank()) {
@@ -375,7 +389,13 @@ internal fun SignInDialog(
                                             AuthRepository.signInWithGoogle(idToken)
                                         }
                                         .onFailure { err ->
-                                            localNotice = err.message ?: "Google sign-in unavailable."
+                                            val errMsg = err.message ?: "Google sign-in unavailable."
+                                            localNotice = errMsg
+                                            AnalyticsTracker.track(
+                                                "auth_oauth_provider_failed",
+                                                "auth",
+                                                mapOf("provider" to "google", "reason" to errMsg.take(120)),
+                                            )
                                         }
                                 }
                             },
@@ -481,6 +501,28 @@ internal fun SignInDialog(
                         )
                     }
                 }
+            }
+
+            val feedback = authError ?: localNotice
+            if (!feedback.isNullOrBlank()) {
+                Surface(
+                    color = if (authError != null) Color(0x2AF48B8B) else Color(0x1FFBD38D),
+                    border = BorderStroke(1.dp, if (authError != null) Color(0x66F48B8B) else Color(0x55FBD38D)),
+                    shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = feedback,
+                        color = if (authError != null) Color(0xFFFFB4B4) else gold,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("sign_in_feedback_text"),
+                    )
+                }
+            }
             }
         }
     }

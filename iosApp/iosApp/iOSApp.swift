@@ -179,10 +179,7 @@ final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate,
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+        Self.activeWindowAnchor()
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
@@ -190,17 +187,49 @@ final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate,
               let tokenData = credential.identityToken,
               let idToken = String(data: tokenData, encoding: .utf8),
               let nonce = currentNonce else {
+            #if DEBUG
+            print("[Auth][Apple] Missing identityToken or nonce in credential response")
+            #endif
             completion?(nil, nil, "Unable to read Apple identity token.")
             completion = nil
             return
         }
+        #if DEBUG
+        print("[Auth][Apple] Received Apple identity token (len=\(idToken.count))")
+        #endif
         completion?(idToken, nonce, nil)
         completion = nil
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
-        completion?(nil, nil, error.localizedDescription)
+        let message: String
+        if let authError = error as? ASAuthorizationError {
+            #if DEBUG
+            print("[Auth][Apple] ASAuthorizationError code=\(authError.code.rawValue): \(authError.localizedDescription)")
+            #endif
+            if authError.code == .canceled {
+                message = "Sign in with Apple was cancelled."
+            } else {
+                message = "Apple Sign-In error (\(authError.code.rawValue)): \(authError.localizedDescription)"
+            }
+        } else {
+            #if DEBUG
+            print("[Auth][Apple] Error: \(error.localizedDescription)")
+            #endif
+            message = error.localizedDescription
+        }
+        completion?(nil, nil, message)
         completion = nil
+    }
+
+    static func activeWindowAnchor() -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScenes = scenes.filter { $0.activationState == .foregroundActive }
+        let windows = (activeScenes.isEmpty ? scenes : activeScenes).flatMap { $0.windows }
+        return windows.first(where: { $0.isKeyWindow })
+            ?? windows.first(where: { !$0.isHidden })
+            ?? windows.first
+            ?? ASPresentationAnchor()
     }
 
     private static func sha256(_ input: String) -> String {
@@ -282,9 +311,15 @@ final class GoogleSignInCoordinator: NSObject, ASWebAuthenticationPresentationCo
             return
         }
 
+        #if DEBUG
+        print("[Auth][Google] Starting OAuth web auth (bundle=\(bundleId), client=\(iosClientId))")
+        #endif
         let session = ASWebAuthenticationSession(url: authUrl, callbackURLScheme: callbackScheme) { [weak self] callbackURL, error in
             guard let self else { return }
             if let error {
+                #if DEBUG
+                print("[Auth][Google] ASWebAuthenticationSession error: \(error.localizedDescription)")
+                #endif
                 if let asErr = error as? ASWebAuthenticationSessionError, asErr.code == .canceledLogin {
                     self.finish(token: nil, error: "Google Sign-In cancelled.")
                 } else {
@@ -302,10 +337,16 @@ final class GoogleSignInCoordinator: NSObject, ASWebAuthenticationPresentationCo
             }
             let items = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
             if let errMsg = items["error"] {
+                #if DEBUG
+                print("[Auth][Google] OAuth callback error=\(errMsg)")
+                #endif
                 self.finish(token: nil, error: "Google Sign-In error: \(errMsg)")
                 return
             }
             guard items["state"] == expectedState, let code = items["code"], !code.isEmpty else {
+                #if DEBUG
+                print("[Auth][Google] Missing code or mismatched state in callback")
+                #endif
                 self.finish(token: nil, error: "Google Sign-In verification failed.")
                 return
             }
@@ -320,8 +361,16 @@ final class GoogleSignInCoordinator: NSObject, ASWebAuthenticationPresentationCo
         session.prefersEphemeralWebBrowserSession = false
         self.authSession = session
         if !session.start() {
-            finish(token: nil, error: "Unable to start Google Sign-In session.")
+            #if DEBUG
+            print("[Auth][Google] ASWebAuthenticationSession.start() returned false")
+            #endif
+            finish(token: nil, error: "Unable to start Google Sign-In browser session.")
         }
+    }
+
+    private static func formUrlEncode(_ raw: String) -> String {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? raw
     }
 
     private func exchangeCodeForIdToken(
@@ -334,37 +383,52 @@ final class GoogleSignInCoordinator: NSObject, ASWebAuthenticationPresentationCo
             finish(token: nil, error: "Invalid Google token URL.")
             return
         }
-        var bodyComponents = URLComponents()
-        bodyComponents.queryItems = [
-            URLQueryItem(name: "code", value: code),
-            URLQueryItem(name: "client_id", value: clientId),
-            URLQueryItem(name: "redirect_uri", value: redirectUri),
-            URLQueryItem(name: "code_verifier", value: codeVerifier),
-            URLQueryItem(name: "grant_type", value: "authorization_code"),
+        let bodyPairs: [(String, String)] = [
+            ("code", code),
+            ("client_id", clientId),
+            ("redirect_uri", redirectUri),
+            ("code_verifier", codeVerifier),
+            ("grant_type", "authorization_code"),
         ]
+        let formString = bodyPairs
+            .map { "\(Self.formUrlEncode($0.0))=\(Self.formUrlEncode($0.1))" }
+            .joined(separator: "&")
         var request = URLRequest(url: tokenUrl)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = (bodyComponents.percentEncodedQuery ?? "").data(using: .utf8)
+        request.httpBody = formString.data(using: .utf8)
 
-        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             guard let self else { return }
             if let error {
+                #if DEBUG
+                print("[Auth][Google] Token POST error: \(error.localizedDescription)")
+                #endif
                 self.finish(token: nil, error: error.localizedDescription)
                 return
             }
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard let data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                self.finish(token: nil, error: "Invalid Google token response.")
+                #if DEBUG
+                print("[Auth][Google] Token POST invalid JSON HTTP \(statusCode)")
+                #endif
+                self.finish(token: nil, error: "Invalid Google token response (HTTP \(statusCode)).")
                 return
             }
             if let idToken = json["id_token"] as? String, !idToken.isEmpty {
+                #if DEBUG
+                print("[Auth][Google] Token POST succeeded (idToken len=\(idToken.count))")
+                #endif
                 self.finish(token: idToken, error: nil)
             } else {
+                let errCode = json["error"] as? String ?? "unknown"
                 let errDesc = (json["error_description"] as? String)
-                    ?? (json["error"] as? String)
-                    ?? "Google ID token missing in response."
-                self.finish(token: nil, error: errDesc)
+                    ?? errCode
+                #if DEBUG
+                print("[Auth][Google] Token POST failed HTTP \(statusCode) error=\(errCode) desc=\(errDesc)")
+                #endif
+                self.finish(token: nil, error: "Google token exchange failed (\(errCode)): \(errDesc)")
             }
         }.resume()
     }
@@ -378,10 +442,7 @@ final class GoogleSignInCoordinator: NSObject, ASWebAuthenticationPresentationCo
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+        AppleSignInCoordinator.activeWindowAnchor()
     }
 
     private static func base64UrlSha256(_ input: String) -> String {

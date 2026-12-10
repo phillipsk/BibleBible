@@ -133,7 +133,11 @@ internal object AuthRepository {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Account creation failed."
-            AnalyticsTracker.track("auth_sign_in_failed", "auth", mapOf("provider" to "email"))
+            AnalyticsTracker.track(
+                "auth_sign_in_failed",
+                "auth",
+                mapOf("provider" to "email", "mode" to "signup", "reason" to msg.take(120)),
+            )
             authState = AuthState.Error(msg)
         }
     }
@@ -153,7 +157,11 @@ internal object AuthRepository {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Email sign-in failed."
-            AnalyticsTracker.track("auth_sign_in_failed", "auth", mapOf("provider" to "email"))
+            AnalyticsTracker.track(
+                "auth_sign_in_failed",
+                "auth",
+                mapOf("provider" to "email", "mode" to "signin", "reason" to msg.take(120)),
+            )
             authState = AuthState.Error(msg)
         }
     }
@@ -183,7 +191,11 @@ internal object AuthRepository {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Google sign-in failed."
-            AnalyticsTracker.track("auth_sign_in_failed", "auth", mapOf("provider" to "google"))
+            AnalyticsTracker.track(
+                "auth_sign_in_failed",
+                "auth",
+                mapOf("provider" to "google", "reason" to msg.take(120)),
+            )
             authState = AuthState.Error(msg)
         }
     }
@@ -203,7 +215,11 @@ internal object AuthRepository {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Sign in with Apple failed."
-            AnalyticsTracker.track("auth_sign_in_failed", "auth", mapOf("provider" to "apple"))
+            AnalyticsTracker.track(
+                "auth_sign_in_failed",
+                "auth",
+                mapOf("provider" to "apple", "reason" to msg.take(120)),
+            )
             authState = AuthState.Error(msg)
         }
     }
@@ -217,14 +233,27 @@ internal object AuthRepository {
             http.post {
                 expectSuccess = false
                 url(endpoint)
+                headers.remove(HttpHeaders.Authorization)
                 header(HttpHeaders.Authorization, "Bearer $firebaseIdToken")
                 header(ProtectedEndpoints.headerClientPlatform(), getPlatformName())
                 contentType(ContentType.Application.Json)
-                setBody(GatewayAuthSessionRequestDto(platform = getPlatformName()))
+                setBody(
+                    GatewayAuthSessionRequestDto(
+                        platform = getPlatformName(),
+                        idToken = firebaseIdToken,
+                    )
+                )
             }
         }
         if (!response.status.isSuccess()) {
-            throw FirebaseAuthException("Gateway session exchange failed (HTTP ${response.status.value}).")
+            val errDetail = runCatching { response.body<GatewayAuthErrorDto>() }.getOrNull()
+                ?.error
+                ?.takeIf { it.isNotBlank() }
+            val detailSuffix = errDetail?.let { ": $it" }.orEmpty()
+            throw FirebaseAuthException(
+                "Gateway session exchange failed (HTTP ${response.status.value})$detailSuffix",
+                errDetail,
+            )
         }
         val sessionDto = response.body<GatewayAuthSessionResponseDto>()
         if (sessionDto.sessionToken.isNotBlank()) {

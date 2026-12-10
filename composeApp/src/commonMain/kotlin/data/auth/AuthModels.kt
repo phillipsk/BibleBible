@@ -78,6 +78,13 @@ internal data class FirebaseRefreshTokenResponseDto(
 @Serializable
 internal data class GatewayAuthSessionRequestDto(
     val platform: String = "kmp",
+    val idToken: String = "",
+)
+
+@Serializable
+internal data class GatewayAuthErrorDto(
+    val error: String = "",
+    val code: String = "",
 )
 
 @Serializable

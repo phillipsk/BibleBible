@@ -8,6 +8,7 @@ import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.DefaultRequest
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.logging.LogLevel
@@ -30,6 +31,27 @@ internal data class AppHttpClientConfig(
 
 internal const val TIMEOUT_LIMIT = 20_000L
 internal const val TIMEOUT_LIMIT_GEMINI = 30_000L
+
+private class ConditionalBearerConfig {
+    var tokenProvider: () -> String = { "" }
+}
+
+private val ConditionalBearerAuth = createClientPlugin(
+    name = "ConditionalBearerAuth",
+    createConfiguration = ::ConditionalBearerConfig,
+) {
+    val provider = pluginConfig.tokenProvider
+    onRequest { request, _ ->
+        // Preserve per-request Authorization headers (e.g., Firebase ID tokens on /v1/auth/session)
+        // instead of letting DefaultRequest append the existing session bearer alongside them.
+        if (!request.headers.contains(HttpHeaders.Authorization)) {
+            val bearer = provider().trim()
+            if (bearer.isNotEmpty()) {
+                request.header(HttpHeaders.Authorization, "Bearer $bearer")
+            }
+        }
+    }
+}
 
 internal fun createHttpClient(
     config: AppHttpClientConfig,
@@ -75,11 +97,11 @@ internal fun createHttpClient(
             }
             if (config.apiKeyHeader.isNotEmpty() && config.apiKey.isNotEmpty()) {
                 header(config.apiKeyHeader, config.apiKey)
-            } else {
-                val bearer = config.tokenProvider().trim()
-                if (bearer.isNotEmpty()) {
-                    header(HttpHeaders.Authorization, "Bearer $bearer")
-                }
+            }
+        }
+        if (config.apiKeyHeader.isEmpty() || config.apiKey.isEmpty()) {
+            install(ConditionalBearerAuth) {
+                tokenProvider = config.tokenProvider
             }
         }
     }

@@ -493,4 +493,23 @@ class SermonCompanionAndAuthUiTest {
         runOnIdle { assertFalse(SermonAudioPlaybackController.hasActiveSession) }
         onNodeWithTag("active_sermon_playback_bar").assertDoesNotExist()
     }
+
+    @Test
+    fun signInDialogTogglesPasswordVisibilityInSignInAndCreateAccountModes() = runComposeUiTest {
+        setContent {
+            BibleBibleTheme {
+                SignInDialog(onDismissRequest = {})
+            }
+        }
+
+        onNodeWithTag("sign_in_password_visibility_toggle").assertIsDisplayed()
+        onNodeWithText("Show").assertIsDisplayed()
+        onNodeWithTag("sign_in_password_visibility_toggle").performClick()
+        onNodeWithText("Hide").assertIsDisplayed()
+
+        onNodeWithTag("sign_in_mode_toggle").performClick()
+        onNodeWithText("Hide").assertIsDisplayed()
+        onNodeWithTag("sign_in_password_visibility_toggle").performClick()
+        onNodeWithText("Show").assertIsDisplayed()
+    }
 }

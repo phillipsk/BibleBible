@@ -11,6 +11,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.request.url
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
 import kotlinx.coroutines.Dispatchers
@@ -123,14 +124,14 @@ internal class FirebaseAuthRestClient(
     suspend fun signInWithGoogleIdToken(idToken: String): FirebaseSignInResponseDto =
         withContext(Dispatchers.IO) {
             val key = requireApiKey()
-            executeIdpSignIn(key, "id_token=$idToken&providerId=google.com")
+            executeIdpSignIn(key, "id_token=${idToken.encodeURLParameter()}&providerId=google.com")
         }
 
     suspend fun signInWithAppleIdToken(idToken: String, rawNonce: String? = null): FirebaseSignInResponseDto =
         withContext(Dispatchers.IO) {
             val key = requireApiKey()
-            val nonceParam = if (!rawNonce.isNullOrBlank()) "&nonce=$rawNonce" else ""
-            executeIdpSignIn(key, "id_token=$idToken&providerId=apple.com$nonceParam")
+            val nonceParam = if (!rawNonce.isNullOrBlank()) "&nonce=${rawNonce.encodeURLParameter()}" else ""
+            executeIdpSignIn(key, "id_token=${idToken.encodeURLParameter()}&providerId=apple.com$nonceParam")
         }
 
     private suspend fun executeIdpSignIn(key: String, postBody: String): FirebaseSignInResponseDto {
@@ -187,6 +188,9 @@ internal class FirebaseAuthRestClient(
                 "WEAK_PASSWORD" in upper -> "Password should be at least 6 characters."
                 "USER_DISABLED" in upper -> "This account has been disabled."
                 "TOO_MANY_ATTEMPTS" in upper -> "Too many attempts. Please wait a moment and try again."
+                "INVALID_IDP_RESPONSE" in upper -> "Could not verify identity provider response ($rawCode). Please try again."
+                "OPERATION_NOT_ALLOWED" in upper -> "This sign-in provider is not enabled ($rawCode)."
+                "MISSING_OR_INVALID_NONCE" in upper -> "Sign-in security nonce expired ($rawCode). Please try again."
                 "MISSING_API_KEY" in upper -> rawCode
                 else -> "Authentication failed ($rawCode). Please try again."
             }
