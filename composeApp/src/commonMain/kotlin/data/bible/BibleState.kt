@@ -814,6 +814,15 @@ internal object BibleState {
         signInPromptReason = null
     }
 
+    fun handleSignedOut() {
+        showAccountDialog = false
+        hasDismissedSermonSignInGate = false
+        pendingSermonEntryStartRecorder = null
+        if (showSermonCompanion) {
+            exitSermonCompanionToHome()
+        }
+    }
+
     fun openSermonScripture(ts: SermonScriptureTimestampDto) {
         val targetBook = resolveBookData(
             bookId = ts.bookUsfm,

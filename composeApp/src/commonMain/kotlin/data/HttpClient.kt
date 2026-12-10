@@ -136,6 +136,7 @@ internal val httpClientFirebaseAuth: HttpClient by lazy {
                 prettyPrint = true
                 isLenient = true
                 ignoreUnknownKeys = true
+                encodeDefaults = true
             })
         }
     }

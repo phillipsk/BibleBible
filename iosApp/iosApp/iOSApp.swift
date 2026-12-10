@@ -162,6 +162,7 @@ extension Color {
 
 final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     private var currentNonce: String?
+    private var authController: ASAuthorizationController?
     private var completion: ((String?, String?, String?) -> Void)?
 
     func start(completion: @escaping (String?, String?, String?) -> Void) {
@@ -175,6 +176,7 @@ final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate,
         let controller = ASAuthorizationController(authorizationRequests: [request])
         controller.delegate = self
         controller.presentationContextProvider = self
+        self.authController = controller
         controller.performRequests()
     }
 
@@ -190,36 +192,49 @@ final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate,
             #if DEBUG
             print("[Auth][Apple] Missing identityToken or nonce in credential response")
             #endif
-            completion?(nil, nil, "Unable to read Apple identity token.")
-            completion = nil
+            finish(idToken: nil, nonce: nil, error: "Unable to read Apple identity token.")
             return
         }
         #if DEBUG
         print("[Auth][Apple] Received Apple identity token (len=\(idToken.count))")
         #endif
-        completion?(idToken, nonce, nil)
-        completion = nil
+        finish(idToken: idToken, nonce: nonce, error: nil)
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        let nsErr = error as NSError
+        let underlying = nsErr.userInfo[NSUnderlyingErrorKey] as? NSError
         let message: String
         if let authError = error as? ASAuthorizationError {
             #if DEBUG
-            print("[Auth][Apple] ASAuthorizationError code=\(authError.code.rawValue): \(authError.localizedDescription)")
+            print("[Auth][Apple] ASAuthorizationError domain=\(nsErr.domain) code=\(authError.code.rawValue) underlying=\(underlying?.domain ?? "none"):\(underlying?.code ?? -1) desc=\(authError.localizedDescription)")
             #endif
-            if authError.code == .canceled {
+            if let underlying {
+                message = "Apple Sign-In error (\(nsErr.code) / \(underlying.domain) \(underlying.code)): \(underlying.localizedDescription)"
+            } else if authError.code == .canceled {
                 message = "Sign in with Apple was cancelled."
             } else {
                 message = "Apple Sign-In error (\(authError.code.rawValue)): \(authError.localizedDescription)"
             }
         } else {
             #if DEBUG
-            print("[Auth][Apple] Error: \(error.localizedDescription)")
+            print("[Auth][Apple] Error domain=\(nsErr.domain) code=\(nsErr.code) underlying=\(underlying?.domain ?? "none"):\(underlying?.code ?? -1) desc=\(error.localizedDescription)")
             #endif
-            message = error.localizedDescription
+            if let underlying {
+                message = "Apple Sign-In error (\(nsErr.code) / \(underlying.domain) \(underlying.code)): \(underlying.localizedDescription)"
+            } else {
+                message = error.localizedDescription
+            }
         }
-        completion?(nil, nil, message)
-        completion = nil
+        finish(idToken: nil, nonce: nil, error: message)
+    }
+
+    private func finish(idToken: String?, nonce: String?, error: String?) {
+        DispatchQueue.main.async {
+            self.authController = nil
+            self.completion?(idToken, nonce, error)
+            self.completion = nil
+        }
     }
 
     static func activeWindowAnchor() -> ASPresentationAnchor {
@@ -238,7 +253,7 @@ final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate,
     }
 
     private static func randomNonce(length: Int = 32) -> String {
-        let charset = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        let charset = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-._")
         var result = ""
         var remaining = length
         while remaining > 0 {

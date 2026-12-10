@@ -1,7 +1,9 @@
 package data.auth
 
 import data.AppHttpClientConfig
+import data.bible.BibleState
 import data.config.CloudAuthConfigDto
+import data.config.CloudFeatureFlagsDto
 import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
 import data.createHttpClient
@@ -18,6 +20,9 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -353,5 +358,130 @@ class AuthClientAndRepositoryTest {
         assertEquals("fb-id-signup-tok", capturedSessionBodies[0].idToken)
         assertEquals("fb-id-apple-tok", capturedSessionBodies[1].idToken)
         assertEquals("fb-id-google-tok", capturedSessionBodies[2].idToken)
+    }
+
+    @Test
+    fun firebaseRequestsSerializeMandatoryDefaultFieldsOnWire() = runTest {
+        val rawPayloads = mutableMapOf<String, String>()
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val action = path.substringAfterLast(":")
+            rawPayloads[action] = (request.body as? TextContent)?.text.orEmpty()
+            respond(
+                Json.encodeToString(
+                    FirebaseSignInResponseDto(
+                        idToken = "fb-id-$action",
+                        refreshToken = "fb-ref-$action",
+                        localId = "uid-1",
+                        email = "a@b.com",
+                    )
+                ),
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = "identitytoolkit.googleapis.com"), engine = engine)
+        val restClient = FirebaseAuthRestClient(http) { "test-firebase-api-key" }
+
+        restClient.signInWithGoogleIdToken("google-id-tok")
+        val googleJson = Json.parseToJsonElement(rawPayloads.getValue("signInWithIdp")).jsonObject
+        assertEquals("http://localhost", googleJson["requestUri"]?.jsonPrimitive?.content)
+        assertEquals(true, googleJson["returnSecureToken"]?.jsonPrimitive?.boolean)
+        assertEquals(true, googleJson["returnIdpCredential"]?.jsonPrimitive?.boolean)
+        assertTrue(googleJson["postBody"]?.jsonPrimitive?.content.orEmpty().contains("providerId=google.com"))
+
+        restClient.signInWithAppleIdToken("apple-id-tok", rawNonce = "raw-nonce-123")
+        val appleJson = Json.parseToJsonElement(rawPayloads.getValue("signInWithIdp")).jsonObject
+        assertEquals("http://localhost", appleJson["requestUri"]?.jsonPrimitive?.content)
+        assertEquals(true, appleJson["returnSecureToken"]?.jsonPrimitive?.boolean)
+        assertEquals(true, appleJson["returnIdpCredential"]?.jsonPrimitive?.boolean)
+        val applePostBody = appleJson["postBody"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue(applePostBody.contains("providerId=apple.com"))
+        assertTrue(applePostBody.contains("nonce=raw-nonce-123"))
+
+        restClient.signInWithEmailPassword("a@b.com", "Secret1!")
+        val signInJson = Json.parseToJsonElement(rawPayloads.getValue("signInWithPassword")).jsonObject
+        assertEquals(true, signInJson["returnSecureToken"]?.jsonPrimitive?.boolean)
+
+        restClient.signUpWithEmailPassword("a@b.com", "Secret1!")
+        val signUpJson = Json.parseToJsonElement(rawPayloads.getValue("signUp")).jsonObject
+        assertEquals(true, signUpJson["returnSecureToken"]?.jsonPrimitive?.boolean)
+    }
+
+    @Test
+    fun failedGatewaySessionExchangeDoesNotPersistRefreshToken() = runTest {
+        CloudSessionManager.overrideGatewayUrlForTesting("https://biblebible-api.example.run.app")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                schemaVersion = 6,
+                auth = CloudAuthConfigDto(
+                    enabled = true,
+                    firebaseApiKey = "test-firebase-api-key",
+                    providers = listOf("google", "apple", "email"),
+                ),
+            )
+        )
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            when {
+                path.endsWith(":signUp") -> respond(
+                    Json.encodeToString(
+                        FirebaseSignInResponseDto(
+                            idToken = "fb-id-ok",
+                            refreshToken = "fb-refresh-never-save",
+                            localId = "uid-1",
+                            email = "kp12@aol.com",
+                        )
+                    ),
+                    HttpStatusCode.OK,
+                    jsonHeaders,
+                )
+                path == ProtectedEndpoints.authSessionPath() -> respond(
+                    """{"error":"Firebase idToken missing","code":"missing_id_token"}""",
+                    HttpStatusCode.BadRequest,
+                    jsonHeaders,
+                )
+                else -> error("Unexpected request: $path")
+            }
+        }
+        val http = createHttpClient(AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost), engine = engine)
+        val restClient = FirebaseAuthRestClient(http) { CloudSessionManager.authConfig?.firebaseApiKey.orEmpty() }
+        val tokenStore = SecureTokenStore()
+        tokenStore.clearRefreshToken()
+        AuthRepository.configureForTesting(restClient, tokenStore, http)
+
+        AuthRepository.signUpWithEmail("kp12@aol.com", "Pass1234!")
+        assertIs<AuthState.Error>(AuthRepository.authState)
+        assertNull(tokenStore.getRefreshToken())
+    }
+
+    @Test
+    fun signOutExitsSermonCompanionAndResetsSignInGate() {
+        try {
+            CloudSessionManager.applyRuntimeConfig(
+                CloudRuntimeConfigDto(
+                    schemaVersion = 6,
+                    features = CloudFeatureFlagsDto(userAccountsEnabled = true),
+                    auth = CloudAuthConfigDto(enabled = true),
+                )
+            )
+            BibleState.showSermonCompanion = true
+            BibleState.showHomePage = false
+            BibleState.hasDismissedSermonSignInGate = true
+            BibleState.pendingSermonEntryStartRecorder = true
+
+            BibleState.handleSignedOut()
+
+            assertFalse(BibleState.showSermonCompanion)
+            assertTrue(BibleState.showHomePage)
+            assertFalse(BibleState.hasDismissedSermonSignInGate)
+            assertNull(BibleState.pendingSermonEntryStartRecorder)
+
+            BibleState.requestOpenSermonCompanion(startRecorder = false)
+            assertTrue(BibleState.showSignInDialog)
+        } finally {
+            BibleState.closeSignIn()
+            BibleState.handleSignedOut()
+        }
     }
 }

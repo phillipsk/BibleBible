@@ -632,6 +632,7 @@ internal fun BibleHomeScreen(
                 if (BibleState.showAccountDialog && signedInUser != null) {
                     AccountDialog(
                         user = signedInUser,
+                        onSignedOut = { BibleState.handleSignedOut() },
                         onDismissRequest = { BibleState.showAccountDialog = false },
                     )
                 }

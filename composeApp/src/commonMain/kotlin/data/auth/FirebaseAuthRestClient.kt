@@ -61,7 +61,13 @@ internal class FirebaseAuthRestClient(
             expectSuccess = false
             url(endpoint)
             contentType(ContentType.Application.Json)
-            setBody(FirebaseSignUpWithPasswordRequestDto(email = email.trim(), password = password))
+            setBody(
+                FirebaseSignUpWithPasswordRequestDto(
+                    email = email.trim(),
+                    password = password,
+                    returnSecureToken = true,
+                )
+            )
         }
         if (!response.status.isSuccess()) {
             val raw = extractErrorMessage(response)
@@ -97,7 +103,13 @@ internal class FirebaseAuthRestClient(
             expectSuccess = false
             url(endpoint)
             contentType(ContentType.Application.Json)
-            setBody(FirebaseSignInWithPasswordRequestDto(email = email.trim(), password = password))
+            setBody(
+                FirebaseSignInWithPasswordRequestDto(
+                    email = email.trim(),
+                    password = password,
+                    returnSecureToken = true,
+                )
+            )
         }
         if (!response.status.isSuccess()) {
             val raw = extractErrorMessage(response)
@@ -140,7 +152,14 @@ internal class FirebaseAuthRestClient(
             expectSuccess = false
             url(endpoint)
             contentType(ContentType.Application.Json)
-            setBody(FirebaseSignInWithIdpRequestDto(postBody = postBody))
+            setBody(
+                FirebaseSignInWithIdpRequestDto(
+                    postBody = postBody,
+                    requestUri = "http://localhost",
+                    returnSecureToken = true,
+                    returnIdpCredential = true,
+                )
+            )
         }
         if (!response.status.isSuccess()) {
             val raw = extractErrorMessage(response)

@@ -23,14 +23,14 @@ internal sealed interface AuthState {
 internal data class FirebaseSignInWithPasswordRequestDto(
     val email: String,
     val password: String,
-    val returnSecureToken: Boolean = true,
+    val returnSecureToken: Boolean,
 )
 
 @Serializable
 internal data class FirebaseSignUpWithPasswordRequestDto(
     val email: String,
     val password: String,
-    val returnSecureToken: Boolean = true,
+    val returnSecureToken: Boolean,
 )
 
 @Serializable
@@ -43,9 +43,9 @@ internal data class FirebaseUpdateProfileRequestDto(
 @Serializable
 internal data class FirebaseSignInWithIdpRequestDto(
     val postBody: String,
-    val requestUri: String = "http://localhost",
-    val returnSecureToken: Boolean = true,
-    val returnIdpCredential: Boolean = true,
+    val requestUri: String,
+    val returnSecureToken: Boolean,
+    val returnIdpCredential: Boolean,
 )
 
 @Serializable

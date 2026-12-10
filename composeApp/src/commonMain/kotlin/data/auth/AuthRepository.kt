@@ -124,10 +124,10 @@ internal object AuthRepository {
         try {
             ensureAuthConfigLoaded()
             val resp = getRestClient().signUpWithEmailPassword(email, password, displayName)
+            exchangeAndApplySession(resp.idToken)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
-            exchangeAndApplySession(resp.idToken)
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "email"))
         } catch (e: CancellationException) {
             throw e
@@ -148,10 +148,10 @@ internal object AuthRepository {
         try {
             ensureAuthConfigLoaded()
             val resp = getRestClient().signInWithEmailPassword(email, password)
+            exchangeAndApplySession(resp.idToken)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
-            exchangeAndApplySession(resp.idToken)
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "email"))
         } catch (e: CancellationException) {
             throw e
@@ -182,10 +182,10 @@ internal object AuthRepository {
         try {
             ensureAuthConfigLoaded()
             val resp = getRestClient().signInWithGoogleIdToken(googleIdToken)
+            exchangeAndApplySession(resp.idToken)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
-            exchangeAndApplySession(resp.idToken)
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "google"))
         } catch (e: CancellationException) {
             throw e
@@ -206,10 +206,10 @@ internal object AuthRepository {
         try {
             ensureAuthConfigLoaded()
             val resp = getRestClient().signInWithAppleIdToken(appleIdToken, rawNonce)
+            exchangeAndApplySession(resp.idToken)
             if (resp.refreshToken.isNotBlank()) {
                 tokenStore.saveRefreshToken(resp.refreshToken)
             }
-            exchangeAndApplySession(resp.idToken)
             AnalyticsTracker.track("auth_sign_in_succeeded", "auth", mapOf("provider" to "apple"))
         } catch (e: CancellationException) {
             throw e
@@ -273,6 +273,7 @@ internal object AuthRepository {
 
     suspend fun signOut() {
         runCatching { tokenStore.clearRefreshToken() }
+        debugAuthBypassEnabled = false
         CloudSessionManager.clearUserSessionToAnonymous()
         authState = AuthState.SignedOut
         runCatching { CloudSessionManager.refreshSessionToken() }

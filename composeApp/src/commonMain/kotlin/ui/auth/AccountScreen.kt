@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AccountDialog(
     user: AuthUser,
+    onSignedOut: () -> Unit = {},
     onDismissRequest: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -212,6 +213,7 @@ internal fun AccountDialog(
                                             AuthRepository.deleteAccount()
                                                 .onSuccess {
                                                     busy = false
+                                                    onSignedOut()
                                                     onDismissRequest()
                                                 }
                                                 .onFailure { err ->
@@ -238,6 +240,7 @@ internal fun AccountDialog(
                             scope.launch {
                                 AuthRepository.signOut()
                                 busy = false
+                                onSignedOut()
                                 onDismissRequest()
                             }
                         },

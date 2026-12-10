@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import data.auth.AuthRepository
+import data.auth.AuthUser
 import data.bible.BibleBooksResponse
 import data.bible.BibleState
 import data.bible.DailyVerse
@@ -41,6 +42,7 @@ import email.kevinphillips.biblebible.DebugBuildFlag
 import kotlinx.serialization.json.Json
 import ui.audio.ChapterAudioStatus
 import ui.audio.PlatformChapterAudioPlayer
+import ui.auth.AccountDialog
 import ui.auth.SignInDialog
 import ui.sermon.ActiveSermonPlaybackBar
 import ui.sermon.ActiveSermonRecordingBar
@@ -511,5 +513,29 @@ class SermonCompanionAndAuthUiTest {
         onNodeWithText("Hide").assertIsDisplayed()
         onNodeWithTag("sign_in_password_visibility_toggle").performClick()
         onNodeWithText("Show").assertIsDisplayed()
+    }
+
+    @Test
+    fun accountDialogSignOutInvokesOnSignedOutAndDismiss() = runComposeUiTest {
+        CloudSessionManager.overrideGatewayUrlForTesting("")
+        var signedOutCalled = false
+        var dismissed = false
+        setContent {
+            BibleBibleTheme {
+                AccountDialog(
+                    user = AuthUser(uid = "uid-1", email = "kp12@aol.com"),
+                    onSignedOut = { signedOutCalled = true },
+                    onDismissRequest = { dismissed = true },
+                )
+            }
+        }
+
+        onNodeWithTag("account_dialog").assertIsDisplayed()
+        onNodeWithTag("account_sign_out_btn").assertIsDisplayed()
+        onNodeWithTag("account_sign_out_btn").performClick()
+
+        waitUntil(timeoutMillis = 3000) { signedOutCalled && dismissed }
+        assertTrue(signedOutCalled)
+        assertTrue(dismissed)
     }
 }
