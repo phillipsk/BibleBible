@@ -34,9 +34,12 @@ Long-term architectural context, module responsibilities, constraints, and techn
 - **Navigation Pattern**: Uses `@ThreadLocal` observable state flags (`showHomePage`, `showBiblicalShorts`, `restoreReadingLocation`) on `BibleState` for deterministic KMP state restoration and deep links. Sticky AI summary mode (`aiModeLocked`) persists across same-book chapter swipes and resets on summary failure, toggle off, Home/back navigation, book changes, or explicit navigation jumps.
 - **Animation Scale & Compose UI Test Clock**: Spinners in `LoadingScreen.kt` use wall-clock `Canvas` loops so rotation continues even when Android `animator_duration_scale = 0`; continuous idle `rememberInfiniteTransition()` animations are avoided where they stall `runComposeUiTest` clocks.
 - **Spend Cap Discipline**: All Cloud Run, GCS media hosting, and Gemini summary workloads are sized and rate-limited under the Cloud Billing budget cap.
+- **Licensed Bible Guardrails**: Expanding beyond public-domain texts via API.Bible follows [docs/API_BIBLE_GUIDELINES.md](API_BIBLE_GUIDELINES.md) (server-side `API_BIBLE_KEY` only, 30-day max cache refresh, no TTS or AI processing on copyrighted text, and full attribution/footnote display).
 
-## 5. Architecture Decision Records
+## 5. Architecture Decision Records & Codebase Map
+- [Agent Codebase Map](AGENT_CODEBASE_MAP.md)
 - [ADR 0001: First-Party Cloud Gateway & Session Tokens](adr/0001-first-party-cloud-gateway-and-session-tokens.md)
 - [ADR 0002: Compose Multiplatform vs. Native iOS/Android for Video Shorts](adr/0002-compose-multiplatform-vs-native-for-video-shorts.md)
 - [ADR 0003: Biblical Shorts Google Cloud Pipeline & Monthly Budget Cap](adr/0003-biblical-shorts-google-cloud-pipeline-and-budget-cap.md)
 - [ADR 0004: First-Party Cloud Analytics & Live Dashboard](adr/0004-first-party-cloud-analytics-and-live-dashboard.md)
+- [ADR 0005: Licensed Bible Versions, Zero-Login Abuse Protection, and Streamlined Lineup](adr/0005-licensed-bible-versions-bff-and-zero-login-abuse-protection.md)

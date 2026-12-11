@@ -41,7 +41,7 @@ internal fun BibleBibleTopBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (showHomePage) {
-                BibleBookTopBar()
+                BibleBookTopBar(dockSortInTopBar = false)
             } else {
                 ChapterTopBar(
                     showHomePage = showHomePage,
@@ -55,19 +55,22 @@ internal fun BibleBibleTopBar(
 }
 
 @Composable
-private fun BibleBookTopBar() {
+private fun BibleBookTopBar(dockSortInTopBar: Boolean = false) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = 4.dp, end = 8.dp)
+        modifier = Modifier.padding(start = 2.dp, end = 4.dp)
     ) {
-        HomeTopBar()
+        HomeTopBar(dockSortInTopBar = dockSortInTopBar)
     }
 }
 
 internal val HomeTopBarHeight = 56.dp
 
 @Composable
-internal fun FloatingHomeTopBar(progress: () -> Float) {
+internal fun FloatingHomeTopBar(
+    progress: () -> Float,
+    dockSortInTopBar: Boolean = false,
+) {
     val solidTint = MaterialTheme.colors.primarySurface
     Box(
         Modifier.fillMaxWidth().drawBehind {
@@ -107,7 +110,9 @@ internal fun FloatingHomeTopBar(progress: () -> Float) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.padding(horizontal = 10.dp)) { BibleBookTopBar() }
+            Box(Modifier.padding(horizontal = 6.dp)) {
+                BibleBookTopBar(dockSortInTopBar = dockSortInTopBar)
+            }
         }
     }
 }

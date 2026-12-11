@@ -94,6 +94,9 @@ internal fun BibleMenu(
                         onInteraction()
                         val previousVersion = BibleState.selectedVersion
                         BibleState.updateSelectedVersion(abbr)
+                        if (!abbr.equals(previousVersion, ignoreCase = true)) {
+                            BibleState.showInfoToast("Switched to ${version.uiAbbreviation}.")
+                        }
                         AnalyticsTracker.trackTranslationChanged(previousVersion, abbr)
                         scope.launch {
                             Napier.v(
