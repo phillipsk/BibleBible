@@ -2,9 +2,15 @@
 
 Permanent coding rules, verification commands, and workflow conventions for contributors and coding agents working in this repository.
 
+## Release 4.0 Branch Notice (Read First)
+This branch (`release/4.0`) preserves the major-release navy and gold app icon suite (`d3bf348`). Before merging `release/3.2`, editing icons, or uploading store assets:
+1. Read [docs/RELEASE_4_0_CUTOVER_GUIDE.md](docs/RELEASE_4_0_CUTOVER_GUIDE.md) and [docs/STORE_ASSET_RUBRIC_4_0.md](docs/STORE_ASSET_RUBRIC_4_0.md).
+2. Preserve `release/4.0` icon files with ``git checkout --ours`` if merging `release/3.2` (which reverted icons in `325fafb` for `3.2` consistency).
+3. Complete the full 5-surface icon rebrand blast-radius checklist and pass the formal store-asset gate (`>= 90/100` with `0` Hard Fail Gates) before Managed Publishing / Manual Release submission.
+
 ## 1. Persistent Context Workflow
 Before starting development on any new task or conversation:
-1. Review `AGENTS.md`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/HANDOFF.md`, `docs/mobile-test-release.md`, and (for store assets, icons, previews, or Release 4.0 branding) `docs/STORE_ASSET_RUBRIC_4_0.md`.
+1. Review `AGENTS.md`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/HANDOFF.md`, `docs/mobile-test-release.md`, `docs/RELEASE_4_0_CUTOVER_GUIDE.md`, and `docs/STORE_ASSET_RUBRIC_4_0.md`.
 2. Verify that documented branch state, module boundaries, and file paths match the current codebase.
 3. Read relevant records in `docs/adr/` before proposing architectural changes.
 
