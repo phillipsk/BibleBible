@@ -14,10 +14,16 @@ import androidx.compose.ui.graphics.Color
 import data.config.CloudSessionManager
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
+import data.appPrefs.PARALLEL_SPLIT_RATIO_DEFAULT
+import data.appPrefs.ParallelComparisonPrefs
 import data.appPrefs.ReadingSession
+import data.notifications.PushDestinationKind
 import data.notifications.ScriptureDeepLink
 import data.notifications.bookNumberForUsfm
 import data.notifications.usfmForBookNumber
+import data.plans.ActivePlanReadingContext
+import data.shorts.ShortsPrefsBacking
+import data.shorts.platformShortsPrefsBacking
 import email.kevinphillips.biblebible.BuildKonfig
 import email.kevinphillips.biblebible.db.SelectReadingHistory
 import email.kevinphillips.biblebible.isDesktopPlatform
@@ -27,7 +33,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.native.concurrent.ThreadLocal
 
 @ThreadLocal
-object BibleState {
+internal object BibleState {
     val RELEASE_BUILD: Boolean get() = !BuildKonfig.ENABLE_DIAGNOSTIC_LOGGING
     const val DEFAULT_BIBLE_ID = "kjv"
     val singleChapterBooksOrdinal = setOf("31", "57", "63", "64", "65")
@@ -75,8 +81,14 @@ object BibleState {
     var isFirstLaunch by mutableStateOf(true)
     var showHomePage by mutableStateOf(true)
     var showBiblicalShorts by mutableStateOf(false)
+    var isSearchActive by mutableStateOf(false)
+    var inlineSearchQuery by mutableStateOf("")
+    var isInlineSearchFocused by mutableStateOf(false)
+    var showReadingPlans by mutableStateOf(false)
     var selectedShortsCategory by mutableStateOf("All")
     var autoDemoTourEnabled by mutableStateOf(false)
+    var activePlanReading by mutableStateOf<ActivePlanReadingContext?>(null)
+    var activeReaderScrollProgress by mutableStateOf(0f)
 
     var pendingDeepLink by mutableStateOf<ScriptureDeepLink?>(null)
         private set
@@ -97,6 +109,139 @@ object BibleState {
         private set
     var highlightedVerseEnd by mutableStateOf<Int?>(null)
         private set
+
+    internal data class DailyVerseHighlight(
+        val bookId: String,
+        val bookNumber: Int,
+        val chapter: Int,
+        val verseStart: Int,
+        val verseEnd: Int = verseStart,
+        val date: String = "",
+        val version: String = "",
+    )
+
+    var activeDailyVerseHighlight by mutableStateOf<DailyVerseHighlight?>(null)
+        private set
+
+    private const val KEY_ACTIVE_VOTD_BOOK_ID = "active_votd_book_id"
+    private const val KEY_ACTIVE_VOTD_BOOK_NUM = "active_votd_book_num"
+    private const val KEY_ACTIVE_VOTD_CHAPTER = "active_votd_chapter"
+    private const val KEY_ACTIVE_VOTD_VERSE_START = "active_votd_verse_start"
+    private const val KEY_ACTIVE_VOTD_VERSE_END = "active_votd_verse_end"
+    private const val KEY_ACTIVE_VOTD_DATE = "active_votd_date"
+    private const val KEY_ACTIVE_VOTD_VERSION = "active_votd_version"
+
+    fun setActiveDailyVerse(dailyVerse: DailyVerse) {
+        val data = dailyVerse.data
+        val resolvedUsfm = data.bookUsfm?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            ?: usfmForBookNumber(data.bookNumber)
+            ?: return
+        setActiveDailyVerse(
+            bookId = resolvedUsfm,
+            bookNumber = data.bookNumber,
+            chapter = data.chapter,
+            verseStart = data.verse,
+            verseEnd = data.verse,
+            date = dailyVerse.date,
+            version = dailyVerse.version,
+        )
+    }
+
+    fun setActiveDailyVerse(
+        bookId: String,
+        bookNumber: Int? = null,
+        chapter: Int,
+        verseStart: Int,
+        verseEnd: Int = verseStart,
+        date: String = "",
+        version: String = "",
+    ) {
+        val cleanBookId = bookId.trim().uppercase()
+        if (cleanBookId.isBlank() || chapter < 1 || verseStart < 1) return
+        val resolvedBookNumber = bookNumber ?: bookNumberForUsfm(cleanBookId) ?: 1
+        val safeChapter = chapter.coerceAtLeast(1)
+        val safeStart = verseStart.coerceAtLeast(1)
+        val safeEnd = verseEnd.coerceAtLeast(safeStart)
+        val cleanDate = date.trim()
+        val cleanVersion = version.trim().uppercase()
+        activeDailyVerseHighlight = DailyVerseHighlight(
+            bookId = cleanBookId,
+            bookNumber = resolvedBookNumber,
+            chapter = safeChapter,
+            verseStart = safeStart,
+            verseEnd = safeEnd,
+            date = cleanDate,
+            version = cleanVersion,
+        )
+        runCatching {
+            val prefs = platformShortsPrefsBacking()
+            prefs.putString(KEY_ACTIVE_VOTD_BOOK_ID, cleanBookId)
+            prefs.putInt(KEY_ACTIVE_VOTD_BOOK_NUM, resolvedBookNumber)
+            prefs.putInt(KEY_ACTIVE_VOTD_CHAPTER, safeChapter)
+            prefs.putInt(KEY_ACTIVE_VOTD_VERSE_START, safeStart)
+            prefs.putInt(KEY_ACTIVE_VOTD_VERSE_END, safeEnd)
+            prefs.putString(KEY_ACTIVE_VOTD_DATE, cleanDate)
+            prefs.putString(KEY_ACTIVE_VOTD_VERSION, cleanVersion)
+        }
+    }
+
+    fun restorePersistedDailyVerseHighlight() {
+        runCatching {
+            val prefs = platformShortsPrefsBacking()
+            val savedBookId = prefs.getString(KEY_ACTIVE_VOTD_BOOK_ID)?.trim()?.uppercase().orEmpty()
+            val savedBookNum = prefs.getInt(KEY_ACTIVE_VOTD_BOOK_NUM, 0)
+            val savedChapter = prefs.getInt(KEY_ACTIVE_VOTD_CHAPTER, 0)
+            val savedStart = prefs.getInt(KEY_ACTIVE_VOTD_VERSE_START, 0)
+            val savedEnd = prefs.getInt(KEY_ACTIVE_VOTD_VERSE_END, savedStart).coerceAtLeast(savedStart)
+            val savedDate = prefs.getString(KEY_ACTIVE_VOTD_DATE).orEmpty()
+            val savedVersion = prefs.getString(KEY_ACTIVE_VOTD_VERSION).orEmpty()
+            if (savedBookId.isNotBlank() && savedChapter >= 1 && savedStart >= 1) {
+                activeDailyVerseHighlight = DailyVerseHighlight(
+                    bookId = savedBookId,
+                    bookNumber = savedBookNum.takeIf { it in 1..66 } ?: bookNumberForUsfm(savedBookId) ?: 1,
+                    chapter = savedChapter,
+                    verseStart = savedStart,
+                    verseEnd = savedEnd,
+                    date = savedDate,
+                    version = savedVersion,
+                )
+            }
+        }
+    }
+
+    fun clearActiveDailyVerseHighlight() {
+        activeDailyVerseHighlight = null
+        runCatching {
+            val prefs = platformShortsPrefsBacking()
+            prefs.putString(KEY_ACTIVE_VOTD_BOOK_ID, "")
+            prefs.putInt(KEY_ACTIVE_VOTD_BOOK_NUM, 0)
+            prefs.putInt(KEY_ACTIVE_VOTD_CHAPTER, 0)
+            prefs.putInt(KEY_ACTIVE_VOTD_VERSE_START, 0)
+            prefs.putInt(KEY_ACTIVE_VOTD_VERSE_END, 0)
+            prefs.putString(KEY_ACTIVE_VOTD_DATE, "")
+            prefs.putString(KEY_ACTIVE_VOTD_VERSION, "")
+        }
+    }
+
+    fun effectiveHighlightRangeForChapter(bookId: String, chapter: Int): IntRange? {
+        if (bookId.isBlank() || chapter < 1) return null
+        val explicitStart = highlightedVerseStart
+        if (highlightedVerseBookId.equals(bookId, ignoreCase = true) &&
+            highlightedVerseChapter == chapter &&
+            explicitStart != null &&
+            explicitStart >= 1
+        ) {
+            return explicitStart..(highlightedVerseEnd ?: explicitStart).coerceAtLeast(explicitStart)
+        }
+        val daily = activeDailyVerseHighlight
+        if (daily != null &&
+            daily.bookId.equals(bookId, ignoreCase = true) &&
+            daily.chapter == chapter
+        ) {
+            return daily.verseStart..daily.verseEnd.coerceAtLeast(daily.verseStart)
+        }
+        return null
+    }
 
     fun enqueueDeepLink(link: ScriptureDeepLink) {
         pendingDeepLink = link
@@ -140,6 +285,40 @@ object BibleState {
     ): Boolean {
         val link = pendingDeepLink ?: return false
         pendingDeepLink = null
+
+        when (link.destination) {
+            PushDestinationKind.BIBLICAL_WORDS -> {
+                isSearchActive = false
+                showReadingPlans = false
+                activePlanReading = null
+                showHomePage = true
+                openBiblicalShorts(link.shortsCategory ?: "All")
+                AnalyticsTracker.track(
+                    "push_deeplink_opened",
+                    "notifications",
+                    mapOf(
+                        "destination" to "biblical_words",
+                        "category" to (link.shortsCategory ?: "All"),
+                    ),
+                )
+                return true
+            }
+            PushDestinationKind.HOME -> {
+                isSearchActive = false
+                showReadingPlans = false
+                activePlanReading = null
+                returnToShortsOnBack = false
+                closeBiblicalShorts()
+                showHomePage = true
+                AnalyticsTracker.track(
+                    "push_deeplink_opened",
+                    "notifications",
+                    mapOf("destination" to "home"),
+                )
+                return true
+            }
+            PushDestinationKind.SCRIPTURE -> Unit
+        }
 
         val targetRef = if (link.fetchDailyIfMissing) {
             val requestedVersion = link.version ?: selectedVersion
@@ -196,14 +375,31 @@ object BibleState {
                 },
         )
 
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showReadingPlans = false
+        activePlanReading = null
         returnToShortsOnBack = false
         closeBiblicalShorts()
         restoreReadingLocation(matchedBook, targetRef.chapter.coerceAtLeast(1))
+        val targetChapter = targetRef.chapter.coerceAtLeast(1)
+        val targetVerse = targetRef.verse.coerceAtLeast(1)
+        if (link.isDailyVerse || link.fetchDailyIfMissing) {
+            setActiveDailyVerse(
+                bookId = matchedBook.bookId,
+                bookNumber = resolvedNumber,
+                chapter = targetChapter,
+                verseStart = targetVerse,
+                verseEnd = targetVerse,
+                version = targetRef.version ?: selectedVersion,
+            )
+        }
         focusScriptureVerse(
             bookId = matchedBook.bookId,
-            chapter = targetRef.chapter.coerceAtLeast(1),
-            verseStart = targetRef.verse.coerceAtLeast(1),
-            verseEnd = targetRef.verse.coerceAtLeast(1),
+            chapter = targetChapter,
+            verseStart = targetVerse,
+            verseEnd = targetVerse,
         )
         AnalyticsTracker.trackBookSelected(
             bookId = matchedBook.bookId,
@@ -249,6 +445,298 @@ object BibleState {
 
     fun updateBibleVersions(newVersions: BibleVersions) {
         bibleVersions = BibleVersions(data = newVersions.data)
+        if (newVersions.data.isNotEmpty() && _selectedVersion.value.isNotEmpty()) {
+            val stillValid = newVersions.data.any {
+                it.abbreviation.equals(_selectedVersion.value, ignoreCase = true)
+            }
+            if (!stillValid) {
+                _selectedVersion.value = normalizedTranslation(_selectedVersion.value)
+            }
+        }
+        if (newVersions.data.isNotEmpty() && secondaryVersion.isNotEmpty()) {
+            val secondaryValid = newVersions.data.any {
+                it.abbreviation.equals(secondaryVersion, ignoreCase = true)
+            } && !secondaryVersion.equals(_selectedVersion.value, ignoreCase = true)
+            if (!secondaryValid) {
+                val retiredSecondary = secondaryVersion
+                secondaryVersion = defaultSecondaryVersionFor(selectedVersion, newVersions.data)
+                if (parallelSecondaryChapter?.version.equals(retiredSecondary, ignoreCase = true)) {
+                    parallelSecondaryChapter = null
+                    parallelSecondaryError = null
+                }
+            }
+        }
+    }
+
+    fun versionMetadata(versionAbbr: String = selectedVersion): BibleVersion? =
+        bibleVersions.data.firstOrNull {
+            it.abbreviation.equals(versionAbbr, ignoreCase = true)
+        }
+
+    fun activeVersionMetadata(): BibleVersion? = versionMetadata(selectedVersion)
+
+    fun isActiveVersionAiTextAllowed(versionAbbr: String = selectedVersion): Boolean {
+        val meta = versionMetadata(versionAbbr)
+        if (meta != null) return meta.aiTextAllowed
+        return versionAbbr.trim().uppercase() !in setOf("NIV", "NKJV", "NLT", "ESV")
+    }
+
+    internal var parallelPrefsBackingOverrideForTesting: ShortsPrefsBacking? = null
+
+    private fun resolveParallelPrefsBacking(backing: ShortsPrefsBacking?): ShortsPrefsBacking =
+        backing ?: parallelPrefsBackingOverrideForTesting ?: platformShortsPrefsBacking()
+
+    var parallelEnabled by mutableStateOf(false)
+        private set
+
+    var secondaryVersion by mutableStateOf("")
+        private set
+
+    var parallelSplitRatio by mutableStateOf(PARALLEL_SPLIT_RATIO_DEFAULT)
+        private set
+
+    var parallelSyncEnabled by mutableStateOf(true)
+        private set
+
+    var parallelSecondaryChapter by mutableStateOf<BibleChapterUIState?>(null)
+        private set
+
+    var parallelSecondaryLoading by mutableStateOf(false)
+        private set
+
+    var parallelSecondaryError by mutableStateOf<String?>(null)
+        private set
+
+    var parallelAudioVersion by mutableStateOf<String?>(null)
+
+    val isParallelModeActive: Boolean
+        get() = parallelEnabled && data.config.CloudSessionManager.parallelComparisonEnabled
+
+    fun resolvedSecondaryVersion(): String {
+        val candidate = secondaryVersion.trim().uppercase()
+        if (candidate.isNotEmpty() && !candidate.equals(selectedVersion, ignoreCase = true)) {
+            val catalog = bibleVersions.data
+            if (catalog.isEmpty() || catalog.any { it.abbreviation.equals(candidate, ignoreCase = true) }) {
+                return candidate
+            }
+        }
+        return defaultSecondaryVersionFor(selectedVersion, bibleVersions.data)
+    }
+
+    fun isParallelAiTextAllowed(): Boolean =
+        isActiveVersionAiTextAllowed(selectedVersion) &&
+            (!isParallelModeActive || isActiveVersionAiTextAllowed(resolvedSecondaryVersion()))
+
+    fun restorePersistedParallelPreferences(backing: ShortsPrefsBacking? = null) {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        val loaded = ParallelComparisonPrefs.load(resolvedBacking)
+        parallelSplitRatio = loaded.splitRatio
+        parallelSyncEnabled = loaded.syncEnabled
+        val candidateSecondary = loaded.secondaryVersion
+        secondaryVersion = if (
+            candidateSecondary.isNotBlank() &&
+            !candidateSecondary.equals(selectedVersion, ignoreCase = true) &&
+            (bibleVersions.data.isEmpty() || bibleVersions.data.any {
+                it.abbreviation.equals(candidateSecondary, ignoreCase = true)
+            })
+        ) {
+            candidateSecondary
+        } else {
+            defaultSecondaryVersionFor(selectedVersion, bibleVersions.data)
+        }
+        parallelEnabled = loaded.enabled
+    }
+
+    fun setParallelEnabled(
+        enabled: Boolean,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        if (enabled) {
+            val resolvedSecondary = resolvedSecondaryVersion()
+            if (secondaryVersion != resolvedSecondary) {
+                secondaryVersion = resolvedSecondary
+            }
+            if (persist) {
+                ParallelComparisonPrefs.saveSecondaryVersion(resolvedSecondary, resolvedBacking)
+            }
+            if (GeminiModel.showSummary) {
+                GeminiModel.cancelPendingSummary(preserveShowSummary = false)
+            }
+        } else {
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        }
+        parallelEnabled = enabled
+        if (persist) {
+            ParallelComparisonPrefs.saveEnabled(enabled, resolvedBacking)
+        }
+        AnalyticsTracker.track(
+            name = "parallel_mode_toggled",
+            category = "reading",
+            properties = mapOf(
+                "enabled" to enabled.toString(),
+                "primary" to selectedVersion,
+                "secondary" to resolvedSecondaryVersion(),
+            ),
+        )
+    }
+
+    fun updateSecondaryVersion(
+        version: String,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ): Boolean {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        val target = normalizedTranslation(version)
+        val previousPrimary = selectedVersion
+        val previousSecondary = resolvedSecondaryVersion()
+
+        if (target.equals(previousPrimary, ignoreCase = true)) {
+            val nextPrimary = if (!previousSecondary.equals(target, ignoreCase = true)) {
+                previousSecondary
+            } else {
+                defaultSecondaryVersionFor(target, bibleVersions.data)
+            }
+            secondaryVersion = target
+            _selectedVersion.value = nextPrimary
+            swapLoadedChapterStatesIfMatching()
+            if (persist) {
+                ParallelComparisonPrefs.saveSecondaryVersion(target, resolvedBacking)
+            }
+            AnalyticsTracker.track(
+                name = "parallel_versions_auto_swapped",
+                category = "reading",
+                properties = mapOf(
+                    "source" to "secondary_picker",
+                    "primary" to nextPrimary,
+                    "secondary" to target,
+                ),
+            )
+            return true
+        }
+
+        if (!secondaryVersion.equals(target, ignoreCase = true)) {
+            secondaryVersion = target
+            parallelSecondaryChapter = null
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        }
+        if (persist) {
+            ParallelComparisonPrefs.saveSecondaryVersion(target, resolvedBacking)
+        }
+        AnalyticsTracker.track(
+            name = "parallel_secondary_changed",
+            category = "reading",
+            properties = mapOf(
+                "primary" to previousPrimary,
+                "secondary" to target,
+            ),
+        )
+        return false
+    }
+
+    fun swapParallelVersions(
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ): Pair<String, String> {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        val currentPrimary = selectedVersion
+        val currentSecondary = resolvedSecondaryVersion()
+        if (currentPrimary.equals(currentSecondary, ignoreCase = true)) {
+            return currentPrimary to currentSecondary
+        }
+        secondaryVersion = currentPrimary
+        _selectedVersion.value = currentSecondary
+        swapLoadedChapterStatesIfMatching()
+        if (persist) {
+            ParallelComparisonPrefs.saveSecondaryVersion(currentPrimary, resolvedBacking)
+        }
+        AnalyticsTracker.track(
+            name = "parallel_versions_swapped",
+            category = "reading",
+            properties = mapOf(
+                "primary" to currentSecondary,
+                "secondary" to currentPrimary,
+            ),
+        )
+        return currentSecondary to currentPrimary
+    }
+
+    fun updateParallelSplitRatio(
+        ratio: Float,
+        persist: Boolean = false,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        val clamped = ParallelComparisonPrefs.clampSplitRatio(ratio)
+        parallelSplitRatio = clamped
+        if (persist) {
+            ParallelComparisonPrefs.saveSplitRatio(clamped, resolveParallelPrefsBacking(backing))
+        }
+    }
+
+    fun setParallelSyncEnabled(
+        enabled: Boolean,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        parallelSyncEnabled = enabled
+        if (persist) {
+            ParallelComparisonPrefs.saveSyncEnabled(enabled, resolveParallelPrefsBacking(backing))
+        }
+        AnalyticsTracker.track(
+            name = "parallel_sync_toggled",
+            category = "reading",
+            properties = mapOf("enabled" to enabled.toString()),
+        )
+    }
+
+    fun setParallelSecondaryLoading(loading: Boolean, error: String? = null) {
+        parallelSecondaryLoading = loading
+        parallelSecondaryError = error
+    }
+
+    fun updateParallelSecondaryChapter(
+        newChapter: List<BibleChapter>,
+        chapterCount: ChapterCount?,
+        version: String,
+    ) {
+        parallelSecondaryChapter = buildBibleChapterUIState(newChapter, chapterCount, version)
+        parallelSecondaryLoading = false
+        parallelSecondaryError = null
+    }
+
+    fun resetParallelStateForTesting() {
+        parallelEnabled = false
+        secondaryVersion = ""
+        parallelSplitRatio = PARALLEL_SPLIT_RATIO_DEFAULT
+        parallelSyncEnabled = true
+        parallelSecondaryChapter = null
+        parallelSecondaryLoading = false
+        parallelSecondaryError = null
+        parallelAudioVersion = null
+        parallelPrefsBackingOverrideForTesting = null
+    }
+
+    private fun swapLoadedChapterStatesIfMatching() {
+        val primaryLoaded = bibleChapter
+        val secondaryLoaded = parallelSecondaryChapter
+        if (primaryLoaded != null &&
+            secondaryLoaded != null &&
+            primaryLoaded.bookId == secondaryLoaded.bookId &&
+            primaryLoaded.chapterId == secondaryLoaded.chapterId &&
+            primaryLoaded.text != null &&
+            secondaryLoaded.text != null
+        ) {
+            bibleChapter = secondaryLoaded.copy(chapterList = primaryLoaded.chapterList ?: secondaryLoaded.chapterList)
+            parallelSecondaryChapter = primaryLoaded
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        } else {
+            parallelSecondaryChapter = null
+            parallelSecondaryError = null
+        }
     }
 
     private var _selectedVersion: MutableState<String> = mutableStateOf("")
@@ -264,7 +752,21 @@ object BibleState {
 
     internal fun updateSelectedVersion(version: String? = null) {
         Napier.v("updateSelectedVersion: $version", tag = "AP8243")
-        _selectedVersion.value = normalizedTranslation(version ?: selectedVersion)
+        val previousPrimary = _selectedVersion.value.ifBlank { selectedVersion }
+        val target = normalizedTranslation(version ?: previousPrimary)
+        if (parallelEnabled && target.equals(resolvedSecondaryVersion(), ignoreCase = true)) {
+            val candidate = if (!previousPrimary.equals(target, ignoreCase = true) && previousPrimary.isNotBlank()) {
+                normalizedTranslation(previousPrimary)
+            } else {
+                defaultSecondaryVersionFor(target, bibleVersions.data)
+            }
+            if (!candidate.equals(target, ignoreCase = true)) {
+                secondaryVersion = candidate
+                ParallelComparisonPrefs.saveSecondaryVersion(candidate, resolveParallelPrefsBacking(null))
+                swapLoadedChapterStatesIfMatching()
+            }
+        }
+        _selectedVersion.value = target
     }
 
     var bibleBooks by mutableStateOf(BibleBooksResponse())
@@ -355,12 +857,25 @@ object BibleState {
                 chapterList = book.chapterListBookData.orEmpty().mapNotNull { it.number?.toLongOrNull() },
             )
         }
+        val loadedSecondary = parallelSecondaryChapter
+        if (loadedSecondary != null &&
+            (loadedSecondary.bookId != bookId ||
+                loadedSecondary.chapterId != chapter ||
+                !loadedSecondary.version.equals(resolvedSecondaryVersion(), ignoreCase = true))
+        ) {
+            parallelSecondaryChapter = null
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        }
         showHomePage = false
         navigationGeneration += 1
     }
 
     internal fun discardReadingLocation() {
         bibleChapter = BibleChapterUIState()
+        parallelSecondaryChapter = null
+        parallelSecondaryLoading = false
+        parallelSecondaryError = null
         clearPendingTargetVerse()
         clearHighlightedVerse()
         GeminiModel.cancelPendingSummary()
@@ -375,15 +890,23 @@ object BibleState {
         chapterCount: ChapterCount?,
         version: String,
     ) {
+        bibleChapter = buildBibleChapterUIState(newChapter, chapterCount, version)
+    }
+
+    internal fun buildBibleChapterUIState(
+        newChapter: List<BibleChapter>,
+        chapterCount: ChapterCount?,
+        version: String,
+    ): BibleChapterUIState? {
         val cleanVerses = newChapter.filter { verse ->
             val cleanText = verse.t?.trim().orEmpty()
             cleanText.isNotEmpty() && cleanText != "[]"
         }
-        bibleChapter = cleanVerses.firstOrNull()?.b?.toInt()?.let { bookId ->
+        return cleanVerses.firstOrNull()?.b?.toIntOrNull()?.let { bookId ->
             BibleChapterUIState(
                 id = cleanVerses.firstOrNull()?.id,
                 bookId = bookId,
-                chapterId = cleanVerses.firstOrNull()?.c?.toInt(),
+                chapterId = cleanVerses.firstOrNull()?.c?.toIntOrNull(),
                 text = if (version.uppercase() == "SVD") {
                     cleanVerses.joinToString("\n") { "${it.v} ${it.t}" }
                 } else {
@@ -431,7 +954,105 @@ object BibleState {
     }
 
     var returnToShortsOnBack by mutableStateOf(false)
+    var returnToPlansOnBack by mutableStateOf(false)
     var resumeShortIdOnReturn by mutableStateOf<String?>(null)
+
+    fun resolveBookData(
+        bookId: String,
+        bookNumber: Int? = null,
+        fallbackName: String? = null,
+        minChapters: Int = 1,
+    ): BookData {
+        val cleanUsfm = bookId.trim().uppercase()
+        val resolvedOrdinal = bookNumber ?: bookNumberForUsfm(cleanUsfm)
+        val books = bibleBooks.data.orEmpty()
+        return books.find { it.bookId.equals(cleanUsfm, ignoreCase = true) }
+            ?: resolvedOrdinal?.let { ord -> books.getOrNull(ord - 1) }
+            ?: BookData(
+                id = cleanUsfm,
+                name = fallbackName ?: resolvedOrdinal?.let { bibleBooksFull.getOrNull(it - 1) } ?: cleanUsfm,
+                chapters = listOf(Chapter(bookId = "$cleanUsfm.intro")) +
+                    (1..minChapters.coerceAtLeast(1)).map { ch ->
+                        Chapter(
+                            name = "$cleanUsfm.$ch",
+                            bookId = cleanUsfm,
+                            number = ch.toString(),
+                            position = ch,
+                        )
+                    },
+            )
+    }
+
+    fun openSpotlightSearch() {
+        isSearchActive = false
+        isInlineSearchFocused = true
+        showReadingPlans = false
+        AnalyticsTracker.track("spotlight_search_opened", "search")
+    }
+
+    fun closeSpotlightSearch() {
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+    }
+
+    fun openReadingPlans() {
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showBiblicalShorts = false
+        showReadingPlans = true
+        AnalyticsTracker.track("reading_plans_opened", "reading_plans")
+    }
+
+    fun exitReadingPlansToHome() {
+        showReadingPlans = false
+        returnToPlansOnBack = false
+        activePlanReading = null
+        activeReaderScrollProgress = 0f
+        showHomePage = true
+        ReadingSession.goHome()
+    }
+
+    fun openPlanReading(context: ActivePlanReadingContext) {
+        val ref = context.reading
+        val targetBook = resolveBookData(
+            bookId = ref.bookId,
+            bookNumber = ref.bookNumber,
+            fallbackName = ref.bookName,
+            minChapters = ref.chapter,
+        )
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showReadingPlans = false
+        showBiblicalShorts = false
+        returnToShortsOnBack = false
+        returnToPlansOnBack = true
+        activePlanReading = context
+        activeReaderScrollProgress = 0f
+        restoreReadingLocation(targetBook, ref.chapter.coerceAtLeast(1))
+        if (ref.verseStart != null && ref.verseStart >= 1) {
+            focusScriptureVerse(
+                bookId = targetBook.bookId,
+                chapter = ref.chapter.coerceAtLeast(1),
+                verseStart = ref.verseStart,
+                verseEnd = (ref.verseEnd ?: ref.verseStart).coerceAtLeast(ref.verseStart),
+            )
+        } else {
+            clearHighlightedVerse()
+            clearPendingTargetVerse()
+        }
+        AnalyticsTracker.track(
+            name = "reading_plan_passage_opened",
+            category = "reading_plans",
+            properties = mapOf(
+                "planId" to context.planId,
+                "day" to context.dayNumber.toString(),
+                "readingId" to ref.id,
+            ),
+        )
+    }
 
     val onHomeClick: () -> Unit = {
         dailyVerseSwipeOrigin = null
@@ -439,7 +1060,14 @@ object BibleState {
         Napier.v("onHomeClick", tag = "BB2452")
         AnalyticsTracker.track("home_top_bar_click", "navigation")
         returnToShortsOnBack = false
+        returnToPlansOnBack = false
         resumeShortIdOnReturn = null
+        activePlanReading = null
+        activeReaderScrollProgress = 0f
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showReadingPlans = false
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -451,7 +1079,14 @@ object BibleState {
         closeBiblicalShorts()
         GeminiModel.cancelPendingSummary()
         returnToShortsOnBack = false
+        returnToPlansOnBack = false
         resumeShortIdOnReturn = null
+        activePlanReading = null
+        activeReaderScrollProgress = 0f
+        isSearchActive = false
+        isInlineSearchFocused = false
+        inlineSearchQuery = ""
+        showReadingPlans = false
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -469,6 +1104,16 @@ object BibleState {
             ReadingSession.goHome()
             AnalyticsTracker.track("reader_back_to_shorts", "navigation")
             openBiblicalShorts()
+        } else if (returnToPlansOnBack) {
+            returnToPlansOnBack = false
+            activePlanReading = null
+            activeReaderScrollProgress = 0f
+            clearHighlightedVerse()
+            clearPendingTargetVerse()
+            showHomePage = true
+            showReadingPlans = true
+            ReadingSession.goHome()
+            AnalyticsTracker.track("reader_back_to_plans", "reading_plans")
         } else {
             onHomeClick()
         }

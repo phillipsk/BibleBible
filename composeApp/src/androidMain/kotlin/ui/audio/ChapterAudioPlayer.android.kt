@@ -1,0 +1,187 @@
+package ui.audio
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+internal actual class PlatformChapterAudioPlayer(
+    private val context: Context,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _state = MutableStateFlow(ChapterAudioPlaybackState())
+    actual val state: StateFlow<ChapterAudioPlaybackState> = _state.asStateFlow()
+
+    private var exoPlayer: ExoPlayer? = null
+    private var pollJob: Job? = null
+
+    private fun ensurePlayer(): ExoPlayer {
+        exoPlayer?.let { return it }
+        return ExoPlayer.Builder(context.applicationContext)
+            .build()
+            .apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    true,
+                )
+                setHandleAudioBecomingNoisy(true)
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        syncState(this@apply, playbackState)
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        syncState(this@apply, playbackState)
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        pollJob?.cancel()
+                        _state.value = _state.value.copy(
+                            status = ChapterAudioStatus.ERROR,
+                            errorMessage = error.localizedMessage ?: "Audio playback failed",
+                        )
+                    }
+                })
+                exoPlayer = this
+            }
+    }
+
+    private fun syncState(player: ExoPlayer, playbackState: Int) {
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: _state.value.durationMs
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val status = when {
+            player.playerError != null -> ChapterAudioStatus.ERROR
+            playbackState == Player.STATE_ENDED -> ChapterAudioStatus.ENDED
+            playbackState == Player.STATE_BUFFERING -> ChapterAudioStatus.LOADING
+            player.isPlaying -> ChapterAudioStatus.PLAYING
+            playbackState == Player.STATE_READY && !player.playWhenReady -> ChapterAudioStatus.PAUSED
+            playbackState == Player.STATE_READY -> ChapterAudioStatus.LOADING
+            else -> ChapterAudioStatus.IDLE
+        }
+        _state.value = ChapterAudioPlaybackState(
+            status = status,
+            positionMs = if (status == ChapterAudioStatus.ENDED && duration > 0L) duration else pos,
+            durationMs = duration,
+            errorMessage = player.playerError?.localizedMessage,
+        )
+        if (status == ChapterAudioStatus.PLAYING) {
+            startPositionPolling()
+        } else {
+            pollJob?.cancel()
+        }
+    }
+
+    private fun startPositionPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                val player = exoPlayer ?: break
+                val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: _state.value.durationMs
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                _state.value = _state.value.copy(
+                    positionMs = pos,
+                    durationMs = duration,
+                )
+                delay(400L)
+            }
+        }
+    }
+
+    actual fun play(url: String) {
+        scope.launch {
+            _state.value = ChapterAudioPlaybackState(status = ChapterAudioStatus.LOADING)
+            runCatching {
+                val player = ensurePlayer()
+                player.setMediaItem(MediaItem.fromUri(url))
+                player.prepare()
+                player.playWhenReady = true
+                player.play()
+            }.onFailure { err ->
+                _state.value = ChapterAudioPlaybackState(
+                    status = ChapterAudioStatus.ERROR,
+                    errorMessage = err.message ?: "Unable to start audio playback",
+                )
+            }
+        }
+    }
+
+    actual fun pause() {
+        scope.launch {
+            exoPlayer?.let { player ->
+                player.playWhenReady = false
+                player.pause()
+                syncState(player, player.playbackState)
+            }
+        }
+    }
+
+    actual fun resume() {
+        scope.launch {
+            exoPlayer?.let { player ->
+                player.playWhenReady = true
+                player.play()
+                syncState(player, player.playbackState)
+            }
+        }
+    }
+
+    actual fun seekTo(positionMs: Long) {
+        scope.launch {
+            exoPlayer?.let { player ->
+                val target = positionMs.coerceAtLeast(0L)
+                player.seekTo(target)
+                _state.value = _state.value.copy(positionMs = target)
+            }
+        }
+    }
+
+    actual fun stop() {
+        scope.launch {
+            pollJob?.cancel()
+            exoPlayer?.let { player ->
+                player.stop()
+                player.clearMediaItems()
+            }
+            _state.value = ChapterAudioPlaybackState()
+        }
+    }
+
+    actual fun release() {
+        pollJob?.cancel()
+        exoPlayer?.let { player ->
+            runCatching {
+                player.stop()
+                player.release()
+            }
+        }
+        exoPlayer = null
+        scope.cancel()
+        _state.value = ChapterAudioPlaybackState()
+    }
+}
+
+@Composable
+internal actual fun rememberPlatformChapterAudioPlayer(): PlatformChapterAudioPlayer {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { PlatformChapterAudioPlayer(context) }
+}

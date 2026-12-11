@@ -31,14 +31,28 @@ class CloudConfigRepositoryTest {
     }
 
     @Test
-    fun bundledLeanVersionsMatchSelectedSixTranslations() {
+    fun bundledVersionsMatchOrderedSevenTranslationsAndMetadata() {
         val versions = Json.decodeFromString<List<BibleVersion>>(BUNDLED_BIBLE_VERSIONS_JSON)
         assertEquals(
-            listOf("KJV", "BSB", "WEB", "BBE", "RV1909", "SVD"),
+            listOf("NIV", "NKJV", "BSB", "KJV", "BBE", "RV1909", "SVD"),
             versions.map { it.abbreviation }
         )
-        assertEquals("BSB", versions.first { it.abbreviation == "BSB" }.uiAbbreviation)
-        assertEquals("WEB", versions.first { it.abbreviation == "WEB" }.uiAbbreviation)
+        val niv = versions.first { it.abbreviation == "NIV" }
+        val nkjv = versions.first { it.abbreviation == "NKJV" }
+        val bsb = versions.first { it.abbreviation == "BSB" }
+        val kjv = versions.first { it.abbreviation == "KJV" }
+        assertEquals("NIV", niv.uiAbbreviation)
+        assertTrue(niv.hasAudio)
+        assertFalse(niv.aiTextAllowed)
+        assertTrue(niv.requiresStarterLink)
+        assertEquals("NKJV", nkjv.uiAbbreviation)
+        assertFalse(nkjv.hasAudio)
+        assertFalse(nkjv.aiTextAllowed)
+        assertTrue(nkjv.requiresStarterLink)
+        assertEquals("BSB", bsb.uiAbbreviation)
+        assertTrue(bsb.hasAudio)
+        assertTrue(bsb.aiTextAllowed)
+        assertTrue(kjv.aiTextAllowed)
         assertEquals("BBE", versions.first { it.abbreviation == "BBE" }.uiAbbreviation)
         assertEquals("Spanish: RV1909", versions.first { it.abbreviation == "RV1909" }.uiAbbreviation)
         assertEquals("Arabic: SVD", versions.first { it.abbreviation == "SVD" }.uiAbbreviation)
@@ -76,7 +90,7 @@ class CloudConfigRepositoryTest {
             assertEquals("short-lived-jwt-token-123", CloudSessionManager.sessionToken)
             assertEquals("gemini-3.5-flash", CloudSessionManager.geminiModel)
             assertTrue(CloudSessionManager.aiSummariesEnabled)
-            assertEquals(6, BibleState.bibleVersions.data.size)
+            assertEquals(7, BibleState.bibleVersions.data.size)
             assertFalse(loaded.toString().contains("short-lived-jwt-token-123"))
         } finally {
             client.close()
@@ -130,6 +144,14 @@ class CloudConfigRepositoryTest {
         assertEquals(14, CloudSessionManager.readerVerseGapDp)
         assertEquals(22.0f, CloudSessionManager.readerDefaultFontSizeSp)
         assertTrue(CloudSessionManager.readerRedLetterEnabled)
+        assertTrue(CloudSessionManager.elasticSearchEnabled)
+        assertTrue(CloudSessionManager.searchMasonryTopicsEnabled)
+        assertTrue(CloudSessionManager.readingPlansEnabled)
+        assertTrue(CloudSessionManager.readingPlansAutoCheckoffEnabled)
+        assertTrue(CloudSessionManager.onDeviceAiEnabled)
+        assertTrue(CloudSessionManager.cloudSearchAiFallbackEnabled)
+        assertEquals("adaptive", CloudSessionManager.homePlansLayout)
+        assertTrue(CloudSessionManager.parallelComparisonEnabled)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -148,6 +170,14 @@ class CloudConfigRepositoryTest {
                     readerVerseGapDp = 18,
                     readerDefaultFontSizeSp = 24f,
                     readerRedLetterEnabled = false,
+                    elasticSearchEnabled = false,
+                    searchMasonryTopicsEnabled = false,
+                    readingPlansEnabled = false,
+                    readingPlansAutoCheckoffEnabled = false,
+                    onDeviceAiEnabled = false,
+                    cloudSearchAiFallbackEnabled = false,
+                    homePlansLayout = "TWIN_CARDS",
+                    parallelComparisonEnabled = false,
                 )
             )
         )
@@ -165,6 +195,14 @@ class CloudConfigRepositoryTest {
         assertEquals(18, CloudSessionManager.readerVerseGapDp)
         assertEquals(24f, CloudSessionManager.readerDefaultFontSizeSp)
         assertFalse(CloudSessionManager.readerRedLetterEnabled)
+        assertFalse(CloudSessionManager.elasticSearchEnabled)
+        assertFalse(CloudSessionManager.searchMasonryTopicsEnabled)
+        assertFalse(CloudSessionManager.readingPlansEnabled)
+        assertFalse(CloudSessionManager.readingPlansAutoCheckoffEnabled)
+        assertFalse(CloudSessionManager.onDeviceAiEnabled)
+        assertFalse(CloudSessionManager.cloudSearchAiFallbackEnabled)
+        assertEquals("twin_cards", CloudSessionManager.homePlansLayout)
+        assertFalse(CloudSessionManager.parallelComparisonEnabled)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -179,6 +217,7 @@ class CloudConfigRepositoryTest {
                     readerLineHeightMultiplier = 9f,
                     readerVerseGapDp = -5,
                     readerDefaultFontSizeSp = 5f,
+                    homePlansLayout = "invalid_layout",
                 )
             )
         )
@@ -192,5 +231,6 @@ class CloudConfigRepositoryTest {
         assertEquals(2.2f, CloudSessionManager.readerLineHeightMultiplier)
         assertEquals(0, CloudSessionManager.readerVerseGapDp)
         assertEquals(14f, CloudSessionManager.readerDefaultFontSizeSp)
+        assertEquals("adaptive", CloudSessionManager.homePlansLayout)
     }
 }

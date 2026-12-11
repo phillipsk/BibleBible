@@ -16,8 +16,14 @@ class BibleCacheIntegrationTest {
     @AfterTest
     fun close() = driver.close()
 
-    private fun verse(id: String, chapter: String, version: String, date: String = "2026-11-01") {
-        queries.insertVerse("$id-$version", id, "1", chapter, "1", "$version text", version, 50, date, date)
+    private fun verse(
+        id: String,
+        chapter: String,
+        version: String,
+        date: String = "2026-11-01",
+        expiresAt: Long? = null,
+    ) {
+        queries.insertVerse("$id-$version", id, "1", chapter, "1", "$version text", version, 50, date, date, expiresAt)
     }
 
     @Test
@@ -56,9 +62,9 @@ class BibleCacheIntegrationTest {
 
     @Test
     fun multiVersionChaptersCoexistIndependentlyForSameBookAndChapter() {
-        queries.insertVerse("43003016-kjv", "43003016", "43", "3", "16", "For God so loved", "kjv", 21, "2026-11-01", "2026-11-01")
-        queries.insertVerse("43003016-bsb", "43003016", "43", "3", "16", "For God so loved the world", "bsb", 21, "2026-11-01", "2026-11-01")
-        queries.insertVerse("43003016-bbe", "43003016", "43", "3", "16", "For God had such love", "bbe", 21, "2026-11-01", "2026-11-01")
+        queries.insertVerse("43003016-kjv", "43003016", "43", "3", "16", "For God so loved", "kjv", 21, "2026-11-01", "2026-11-01", null)
+        queries.insertVerse("43003016-bsb", "43003016", "43", "3", "16", "For God so loved the world", "bsb", 21, "2026-11-01", "2026-11-01", null)
+        queries.insertVerse("43003016-bbe", "43003016", "43", "3", "16", "For God had such love", "bbe", 21, "2026-11-01", "2026-11-01", null)
 
         assertEquals("For God so loved", queries.selectVersesByBookId("43", "3", "kjv").executeAsList().single().t)
         assertEquals("For God so loved the world", queries.selectVersesByBookId("43", "3", "bsb").executeAsList().single().t)
@@ -81,5 +87,55 @@ class BibleCacheIntegrationTest {
         queries.insertReadingHistory("2026-11-01 10:00:00", "1", "1")
         queries.insertReadingHistory("2026-11-02 10:00:00", "43", "3")
         assertEquals(listOf("43", "1"), queries.selectReadingHistory().executeAsList().map { it.b })
+    }
+
+    @Test
+    fun deleteVersesByVersionRemovesRetiredTranslation() {
+        verse("43003016", "3", "kjv", expiresAt = null)
+        verse("43003016", "3", "niv", expiresAt = 1_900_000_000_000L)
+        queries.deleteVersesByVersion("niv")
+        assertEquals(0L, queries.countVersesByVersion("niv").executeAsOne())
+        assertEquals(1L, queries.countVersesByVersion("kjv").executeAsOne())
+    }
+
+    @Test
+    fun cleanExpiredBibleVersesDeletesOnlyExpiredLicensedRows() {
+        val nowMs = 1_800_000_000_000L
+        verse("43003016", "3", "kjv", expiresAt = null)
+        verse("43003016", "3", "niv", expiresAt = nowMs + 86_400_000L)
+        verse("43004001", "4", "niv", expiresAt = nowMs - 1_000L)
+
+        queries.cleanExpiredBibleVerses(nowMs)
+
+        assertEquals(1, queries.selectVersesByBookId("1", "3", "kjv").executeAsList().size)
+        assertEquals(1, queries.selectVersesByBookId("1", "3", "niv").executeAsList().size)
+        assertTrue(queries.selectVersesByBookId("1", "4", "niv").executeAsList().isEmpty())
+    }
+
+    @Test
+    fun removeExcessVersesForVersionCapsSingleVersionAt450WithoutEvictingOthers() {
+        repeat(455) { idx ->
+            val vNum = idx + 1
+            queries.insertVerse(
+                uuid = "01001$vNum-niv",
+                id = "01001$vNum",
+                b = "1",
+                c = "1",
+                v = vNum.toString(),
+                t = "Verse $vNum",
+                version = "niv",
+                chapterCount = 50,
+                created_at = "2026-11-01",
+                updated_at = "2026-11-01 ${vNum.toString().padStart(4, '0')}",
+                expires_at = 1_900_000_000_000L,
+            )
+        }
+        verse("01001001", "1", "kjv", expiresAt = null)
+        verse("01001002", "1", "kjv", expiresAt = null)
+
+        queries.removeExcessVersesForVersion("niv", "niv", 450L)
+
+        assertEquals(450L, queries.countVersesByVersion("niv").executeAsOne())
+        assertEquals(2L, queries.countVersesByVersion("kjv").executeAsOne())
     }
 }

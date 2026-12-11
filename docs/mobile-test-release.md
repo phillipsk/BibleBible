@@ -93,3 +93,22 @@ email list or Google Group, save the track, and open the displayed opt-in link
 while signed into that account. After opting in, install or update BibleBible
 from Google Play. The Android Publisher API used by this workflow publishes
 bundles and track releases but does not administer tester email lists.
+
+## Store Asset & Release 4.0 Formal Pass Gate
+
+Before uploading store assets or submitting a release for Google Play Managed
+Publishing or App Store Connect Manual Release review, verify all icons,
+screenshots, Feature Graphics, promotional trailers, and Apple App Previews
+against [docs/STORE_ASSET_RUBRIC_4_0.md](STORE_ASSET_RUBRIC_4_0.md).
+
+- **Mandatory Pass Gate:** Assets must score `>= 90/100` with `0` Hard Fail
+  Gates (including `>= 1.0x` true source-to-target scale ratio, `hasAlpha: no`
+  on the iOS `1024x1024` icon, Android `66%` adaptive safe circle with zero
+  `#3DDC84` residue, real `1080p` video frames, `16:9` custom YouTube promo
+  thumbnail, compliant App Previews, and WCAG 2.1 AA / `300px` store-card
+  legibility).
+- **Major-Release Icon Cutover (`release/4.0`):** Complete the 5-surface icon
+  rebrand blast-radius audit in `docs/STORE_ASSET_RUBRIC_4_0.md` (app binaries
+  and `HomeTitle.kt`, store listings, social profiles/web pages, short-form
+  video watermarks/end cards, and visual QA review) before shipping a new brand
+  icon.
