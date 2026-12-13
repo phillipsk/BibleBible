@@ -35,11 +35,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -119,6 +122,7 @@ internal fun ParallelScripturesView(
     onToggleSync: () -> Unit,
     onSwapVersions: () -> Unit,
     onRetrySecondary: () -> Unit,
+    onVerseTap: ((Int) -> Unit)? = null,
     onFontGestureUsed: () -> Unit = {},
     onScrollInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -177,6 +181,7 @@ internal fun ParallelScripturesView(
                 onFontSizeChanged = onFontSizeChanged,
                 onSwapVersions = onSwapVersions,
                 onRetrySecondary = onRetrySecondary,
+                onVerseTap = onVerseTap,
                 onFontGestureUsed = onFontGestureUsed,
                 onScrollInteraction = onScrollInteraction,
             )
@@ -200,6 +205,7 @@ internal fun ParallelScripturesView(
                 onToggleSync = onToggleSync,
                 onSwapVersions = onSwapVersions,
                 onRetrySecondary = onRetrySecondary,
+                onVerseTap = onVerseTap,
                 onFontGestureUsed = onFontGestureUsed,
                 onScrollInteraction = onScrollInteraction,
             )
@@ -227,6 +233,7 @@ private fun ParallelSplitView(
     onToggleSync: () -> Unit,
     onSwapVersions: () -> Unit,
     onRetrySecondary: () -> Unit,
+    onVerseTap: ((Int) -> Unit)?,
     onFontGestureUsed: () -> Unit,
     onScrollInteraction: () -> Unit,
 ) {
@@ -294,6 +301,10 @@ private fun ParallelSplitView(
     var secondaryTextLayout by remember(primaryChapter.bookId, primaryChapter.chapterId, secondaryVersion) {
         mutableStateOf<TextLayoutResult?>(null)
     }
+    var primaryViewportHeight by remember { mutableIntStateOf(0) }
+    var secondaryViewportHeight by remember { mutableIntStateOf(0) }
+    var primaryTargetScrolledKey by remember { mutableStateOf<String?>(null) }
+    var secondaryTargetScrolledKey by remember { mutableStateOf<String?>(null) }
     val primaryVerseTops = remember(primaryTextLayout, primaryContent?.verseRanges, primaryChapter.text, primaryVersion) {
         extractVerseLineTops(
             textLayout = primaryTextLayout,
@@ -404,7 +415,10 @@ private fun ParallelSplitView(
     }
 
     LaunchedEffect(syncEnabled, secondaryChapter?.text, secondaryTextLayout) {
-        if (!syncEnabled) return@LaunchedEffect
+        val hasActiveDeepLinkForChapter = BibleState.pendingTargetVerse != null &&
+            BibleState.selectedBook.bookId.equals(BibleState.pendingTargetBookId, ignoreCase = true) &&
+            primaryChapter.chapterId == BibleState.pendingTargetChapter
+        if (!syncEnabled || hasActiveDeepLinkForChapter) return@LaunchedEffect
         val pMax = primaryScrollState.maxValue
         val sMax = secondaryScrollState.maxValue
         if (pMax == Int.MAX_VALUE || sMax == Int.MAX_VALUE) return@LaunchedEffect
@@ -426,10 +440,14 @@ private fun ParallelSplitView(
 
     LaunchedEffect(
         primaryTextLayout,
-        secondaryTextLayout,
+        primaryViewportHeight,
+        primaryScrollState.maxValue,
+        primaryContent,
         BibleState.pendingTargetVerse,
         BibleState.pendingTargetBookId,
         BibleState.pendingTargetChapter,
+        BibleState.highlightedVerseEnd,
+        BibleState.navigationGeneration,
     ) {
         val targetVerse = BibleState.pendingTargetVerse ?: return@LaunchedEffect
         val targetBookId = BibleState.pendingTargetBookId ?: return@LaunchedEffect
@@ -439,25 +457,100 @@ private fun ParallelSplitView(
         ) {
             return@LaunchedEffect
         }
+        val targetKey = "${targetBookId.uppercase()}:$targetChapter:$targetVerse:${BibleState.navigationGeneration}"
+        if (primaryTargetScrolledKey == targetKey) return@LaunchedEffect
         val pLayout = primaryTextLayout ?: return@LaunchedEffect
-        val pTop = primaryVerseTops[targetVerse]
-            ?: primaryVerseTops.entries.minByOrNull { abs(it.key - targetVerse) }?.value
-        if (pTop != null && primaryScrollState.maxValue != Int.MAX_VALUE) {
-            val targetOffset = (pTop + contentInsetPx).roundToInt().coerceIn(0, primaryScrollState.maxValue)
-            primaryScrollState.scrollTo(targetOffset)
+        if (pLayout.lineCount == 0 || primaryViewportHeight <= 0 || primaryScrollState.maxValue == Int.MAX_VALUE) {
+            return@LaunchedEffect
         }
-        if (secondaryTextLayout != null && secondaryScrollState.maxValue != Int.MAX_VALUE) {
-            val sTop = secondaryVerseTops[targetVerse]
-                ?: secondaryVerseTops.entries.minByOrNull { abs(it.key - targetVerse) }?.value
-            if (sTop != null) {
-                val sOffset = (sTop + contentInsetPx).roundToInt().coerceIn(0, secondaryScrollState.maxValue)
-                syncCoordinator.runProgrammaticScroll(ParallelPaneId.SECONDARY, sOffset) { offset ->
-                    secondaryScrollState.scrollTo(offset)
-                    secondaryScrollState.value
-                }
-            }
+        withFrameNanos { }
+        if (primaryScrollState.maxValue == Int.MAX_VALUE) return@LaunchedEffect
+        val verseEnd = BibleState.highlightedVerseEnd?.coerceAtLeast(targetVerse) ?: targetVerse
+        val centeredOffset = computeCenteredVerseScrollOffset(
+            textLayout = pLayout,
+            verseRanges = primaryContent?.verseRanges.orEmpty(),
+            rawText = primaryChapter.text,
+            version = primaryVersion,
+            targetVerseStart = targetVerse,
+            targetVerseEnd = verseEnd,
+            viewportHeightPx = primaryViewportHeight,
+            maxScroll = primaryScrollState.maxValue,
+            contentInsetPx = contentInsetPx,
+        ) ?: return@LaunchedEffect
+        syncCoordinator.runProgrammaticScroll(ParallelPaneId.PRIMARY, centeredOffset) { offset ->
+            primaryScrollState.scrollTo(offset)
+            primaryScrollState.value
         }
-        if (pLayout.lineCount > 0) {
+        primaryTargetScrolledKey = targetKey
+    }
+
+    LaunchedEffect(
+        secondaryTextLayout,
+        secondaryViewportHeight,
+        secondaryScrollState.maxValue,
+        secondaryContent,
+        BibleState.pendingTargetVerse,
+        BibleState.pendingTargetBookId,
+        BibleState.pendingTargetChapter,
+        BibleState.highlightedVerseEnd,
+        BibleState.navigationGeneration,
+    ) {
+        val targetVerse = BibleState.pendingTargetVerse ?: return@LaunchedEffect
+        val targetBookId = BibleState.pendingTargetBookId ?: return@LaunchedEffect
+        val targetChapter = BibleState.pendingTargetChapter ?: return@LaunchedEffect
+        if (!BibleState.selectedBook.bookId.equals(targetBookId, ignoreCase = true) ||
+            primaryChapter.chapterId != targetChapter
+        ) {
+            return@LaunchedEffect
+        }
+        val targetKey = "${targetBookId.uppercase()}:$targetChapter:$targetVerse:${BibleState.navigationGeneration}"
+        if (secondaryTargetScrolledKey == targetKey) return@LaunchedEffect
+        val sLayout = secondaryTextLayout ?: return@LaunchedEffect
+        if (sLayout.lineCount == 0 || secondaryViewportHeight <= 0 || secondaryScrollState.maxValue == Int.MAX_VALUE) {
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
+        if (secondaryScrollState.maxValue == Int.MAX_VALUE) return@LaunchedEffect
+        val verseEnd = BibleState.highlightedVerseEnd?.coerceAtLeast(targetVerse) ?: targetVerse
+        val centeredOffset = computeCenteredVerseScrollOffset(
+            textLayout = sLayout,
+            verseRanges = secondaryContent?.verseRanges.orEmpty(),
+            rawText = secondaryChapter?.text,
+            version = secondaryVersion,
+            targetVerseStart = targetVerse,
+            targetVerseEnd = verseEnd,
+            viewportHeightPx = secondaryViewportHeight,
+            maxScroll = secondaryScrollState.maxValue,
+            contentInsetPx = contentInsetPx,
+        ) ?: return@LaunchedEffect
+        syncCoordinator.runProgrammaticScroll(ParallelPaneId.SECONDARY, centeredOffset) { offset ->
+            secondaryScrollState.scrollTo(offset)
+            secondaryScrollState.value
+        }
+        secondaryTargetScrolledKey = targetKey
+    }
+
+    LaunchedEffect(
+        primaryTargetScrolledKey,
+        secondaryTargetScrolledKey,
+        secondaryError,
+        BibleState.pendingTargetVerse,
+        BibleState.pendingTargetBookId,
+        BibleState.pendingTargetChapter,
+        BibleState.navigationGeneration,
+    ) {
+        val targetVerse = BibleState.pendingTargetVerse ?: return@LaunchedEffect
+        val targetBookId = BibleState.pendingTargetBookId ?: return@LaunchedEffect
+        val targetChapter = BibleState.pendingTargetChapter ?: return@LaunchedEffect
+        if (!BibleState.selectedBook.bookId.equals(targetBookId, ignoreCase = true) ||
+            primaryChapter.chapterId != targetChapter
+        ) {
+            return@LaunchedEffect
+        }
+        val targetKey = "${targetBookId.uppercase()}:$targetChapter:$targetVerse:${BibleState.navigationGeneration}"
+        if (primaryTargetScrolledKey == targetKey &&
+            (secondaryTargetScrolledKey == targetKey || secondaryError != null)
+        ) {
             BibleState.clearPendingTargetVerse()
         }
     }
@@ -507,6 +600,8 @@ private fun ParallelSplitView(
                     onFontSizeChanged = onFontSizeChanged,
                     onFontGestureUsed = onFontGestureUsed,
                     onTextLayout = { result -> primaryTextLayout = result },
+                    onVerseTap = onVerseTap,
+                    onViewportHeightChanged = { primaryViewportHeight = it },
                     contentTestTag = "parallel_pane_primary_content",
                     textTestTag = "parallel_primary_text",
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -612,6 +707,8 @@ private fun ParallelSplitView(
                     onFontSizeChanged = onFontSizeChanged,
                     onFontGestureUsed = onFontGestureUsed,
                     onTextLayout = { result -> secondaryTextLayout = result },
+                    onVerseTap = onVerseTap,
+                    onViewportHeightChanged = { secondaryViewportHeight = it },
                     loading = secondaryLoading && secondaryContent == null,
                     error = if (secondaryContent == null) secondaryError else null,
                     onRetry = onRetrySecondary,
@@ -663,6 +760,7 @@ private fun ParallelColumnsView(
     onFontSizeChanged: (Float) -> Unit,
     onSwapVersions: () -> Unit,
     onRetrySecondary: () -> Unit,
+    onVerseTap: ((Int) -> Unit)?,
     onFontGestureUsed: () -> Unit,
     onScrollInteraction: () -> Unit,
 ) {
@@ -680,6 +778,7 @@ private fun ParallelColumnsView(
     val listState = key(primaryChapter.bookId, primaryChapter.chapterId, primaryVersion, secondaryVersion) {
         rememberLazyListState()
     }
+    var listViewportHeight by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { onScrollInteraction() }
@@ -687,9 +786,14 @@ private fun ParallelColumnsView(
 
     LaunchedEffect(
         alignedRows,
+        listViewportHeight,
+        secondaryChapter?.text,
+        secondaryLoading,
+        secondaryError,
         BibleState.pendingTargetVerse,
         BibleState.pendingTargetBookId,
         BibleState.pendingTargetChapter,
+        BibleState.navigationGeneration,
     ) {
         val targetVerse = BibleState.pendingTargetVerse ?: return@LaunchedEffect
         val targetBookId = BibleState.pendingTargetBookId ?: return@LaunchedEffect
@@ -699,13 +803,25 @@ private fun ParallelColumnsView(
         ) {
             return@LaunchedEffect
         }
+        if (alignedRows.isEmpty() || listViewportHeight <= 0) return@LaunchedEffect
         val matchIdx = alignedRows.indexOfFirst { it.verseNumber == targetVerse }
             .takeIf { it >= 0 }
             ?: alignedRows.indexOfFirst { it.verseNumber >= targetVerse }
         if (matchIdx >= 0) {
-            listState.scrollToItem(matchIdx)
+            withFrameNanos { }
+            listState.scrollToItem(matchIdx, -(listViewportHeight / 3))
+            withFrameNanos { }
+            val itemHeight = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == matchIdx }
+                ?.size
+                ?: 0
+            val centerOffset = computeCenteredLazyItemOffset(listViewportHeight, itemHeight)
+            listState.scrollToItem(matchIdx, centerOffset)
         }
-        BibleState.clearPendingTargetVerse()
+        val secondarySettled = secondaryChapter?.text != null || secondaryError != null || !secondaryLoading
+        if (secondarySettled && matchIdx >= 0) {
+            BibleState.clearPendingTargetVerse()
+        }
     }
 
     if (activePlanContext != null && primaryChapter.text != null) {
@@ -875,6 +991,7 @@ private fun ParallelColumnsView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .onSizeChanged { listViewportHeight = it.height }
                 .navigationBarsPadding()
                 .testTag("parallel_columns_list"),
         ) {
@@ -893,6 +1010,7 @@ private fun ParallelColumnsView(
                     layoutStyle = layoutStyle,
                     lineHeightMultiplier = lineHeightMultiplier,
                     redLetterEnabled = redLetterEnabled,
+                    onVerseTap = onVerseTap,
                 )
             }
 
@@ -946,12 +1064,21 @@ private fun ParallelColumnVerseRow(
     layoutStyle: String,
     lineHeightMultiplier: Float,
     redLetterEnabled: Boolean,
+    onVerseTap: ((Int) -> Unit)? = null,
 ) {
     val rowBg = if (isHighlighted) Color(0x16FBD38D) else Color.Transparent
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .background(rowBg, RoundedCornerShape(10.dp))
+            .then(
+                if (onVerseTap != null) {
+                    Modifier.clickable { onVerseTap(row.verseNumber) }
+                } else {
+                    Modifier
+                }
+            )
             .drawBehind {
                 val centerX = size.width / 2f
                 drawLine(
@@ -1111,7 +1238,7 @@ private fun ParallelPaneHeader(
 }
 
 @Composable
-private fun VersionChipBadge(versionAbbr: String) {
+internal fun VersionChipBadge(versionAbbr: String) {
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = Color(0x28FBD38D),
@@ -1139,6 +1266,8 @@ private fun ParallelPaneScrollBody(
     onFontSizeChanged: (Float) -> Unit,
     onFontGestureUsed: () -> Unit,
     onTextLayout: (TextLayoutResult) -> Unit,
+    onVerseTap: ((Int) -> Unit)? = null,
+    onViewportHeightChanged: (Int) -> Unit = {},
     contentTestTag: String,
     textTestTag: String,
     loading: Boolean = false,
@@ -1150,8 +1279,24 @@ private fun ParallelPaneScrollBody(
     val direction = if (isRtlVersion(versionAbbr)) LayoutDirection.Rtl else LayoutDirection.Ltr
     val useNewsreader = layoutStyle == "literary_serif" && !isRtlVersion(versionAbbr)
     val readerFontFamily = readerFontFamilyFor(useNewsreader)
+    var localTextLayout by remember(renderedContent?.text) { mutableStateOf<TextLayoutResult?>(null) }
+    val latestTextLayout by rememberUpdatedState(localTextLayout)
+    val latestRenderedContent by rememberUpdatedState(renderedContent)
+    val latestOnVerseTap by rememberUpdatedState(onVerseTap)
+    val currentFontSize by rememberUpdatedState(selectedFontSize)
+    val changeFontSize by rememberUpdatedState(onFontSizeChanged)
+    val notifyFontGestureUsed by rememberUpdatedState(onFontGestureUsed)
+    var previousDoubleTapSize by remember {
+        mutableStateOf(
+            if (selectedFontSize >= 29.5f) CloudSessionManager.readerDefaultFontSizeSp else selectedFontSize
+        )
+    }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.onSizeChanged { size ->
+            onViewportHeightChanged(size.height)
+        },
+    ) {
         when {
             loading -> {
                 Box(
@@ -1239,8 +1384,38 @@ private fun ParallelPaneScrollBody(
                                     letterSpacing = if (useNewsreader) 0.1.sp else 0.sp,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .then(
+                                            if (onVerseTap != null) {
+                                                Modifier.pointerInput(Unit) {
+                                                    detectTapGestures(
+                                                        onTap = { tapOffset ->
+                                                            resolveTappedVerseNumber(
+                                                                tapOffset = tapOffset,
+                                                                textLayout = latestTextLayout,
+                                                                verseRanges = latestRenderedContent?.verseRanges.orEmpty(),
+                                                            )?.let { tappedVerse ->
+                                                                latestOnVerseTap?.invoke(tappedVerse)
+                                                            }
+                                                        },
+                                                        onDoubleTap = {
+                                                            previousDoubleTapSize = performParallelDoubleTapZoom(
+                                                                currentFontSize = currentFontSize,
+                                                                previousFontSize = previousDoubleTapSize,
+                                                                changeFontSize = changeFontSize,
+                                                                notifyFontGestureUsed = notifyFontGestureUsed,
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .testTag(textTestTag),
-                                    onTextLayout = onTextLayout,
+                                    onTextLayout = { result ->
+                                        localTextLayout = result
+                                        onTextLayout(result)
+                                    },
                                 )
                             }
                         }
@@ -1364,7 +1539,7 @@ private fun PlanReadingScrollProgressObserver(
 }
 
 @Composable
-private fun readerFontFamilyFor(useNewsreader: Boolean): FontFamily? =
+internal fun readerFontFamilyFor(useNewsreader: Boolean): FontFamily? =
     if (useNewsreader) {
         FontFamily(
             Font(Res.font.newsreader_regular, FontWeight.Normal, FontStyle.Normal),
@@ -1430,26 +1605,43 @@ private fun fontZoomGestureModifier(
         }
         .pointerInput(Unit) {
             detectTapGestures(onDoubleTap = {
-                val largeFontSize = 30f
-                val fallbackNormalSize = CloudSessionManager.readerDefaultFontSizeSp
-                val nextSize = if (currentFontSize >= 29.5f) {
-                    previousFontSize.takeIf { it < 29.5f } ?: fallbackNormalSize
-                } else {
-                    previousFontSize = currentFontSize
-                    largeFontSize
-                }
-                AnalyticsTracker.track(
-                    "scripture_double_tap_zoom",
-                    "preferences",
-                    mapOf("fontSize" to nextSize.toInt().toString()),
+                previousFontSize = performParallelDoubleTapZoom(
+                    currentFontSize = currentFontSize,
+                    previousFontSize = previousFontSize,
+                    changeFontSize = changeFontSize,
+                    notifyFontGestureUsed = notifyFontGestureUsed,
                 )
-                changeFontSize(nextSize)
-                notifyFontGestureUsed()
             })
         }
 }
 
-private fun buildSingleVerseAnnotatedString(
+private fun performParallelDoubleTapZoom(
+    currentFontSize: Float,
+    previousFontSize: Float,
+    changeFontSize: (Float) -> Unit,
+    notifyFontGestureUsed: () -> Unit,
+): Float {
+    val largeFontSize = 30f
+    val fallbackNormalSize = CloudSessionManager.readerDefaultFontSizeSp
+    val updatedPrevious: Float
+    val nextSize = if (currentFontSize >= 29.5f) {
+        updatedPrevious = previousFontSize
+        previousFontSize.takeIf { it < 29.5f } ?: fallbackNormalSize
+    } else {
+        updatedPrevious = currentFontSize
+        largeFontSize
+    }
+    AnalyticsTracker.track(
+        "scripture_double_tap_zoom",
+        "preferences",
+        mapOf("fontSize" to nextSize.toInt().toString()),
+    )
+    changeFontSize(nextSize)
+    notifyFontGestureUsed()
+    return updatedPrevious
+}
+
+internal fun buildSingleVerseAnnotatedString(
     verse: BibleChapter,
     versionAbbr: String,
     selectedFontSize: Float,

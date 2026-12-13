@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import ui.parallel.ParallelPaneId
 import ui.parallel.ParallelScrollSyncCoordinator
+import ui.parallel.computeCenteredLazyItemOffset
 import ui.parallel.computeSyncedScrollOffset
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -370,5 +371,43 @@ class ParallelComparisonLogicTest {
             client.close()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun quickPeekHelpersResolvePublicDomainThirdSlotTargetVerseAndAdjacentSteps() {
+        assertEquals(
+            listOf("NIV", "KJV", "BSB"),
+            resolveQuickPeekVersions("NIV", "KJV", "", bundledVersions),
+        )
+        assertEquals(
+            listOf("NIV", "KJV", "RV1909"),
+            resolveQuickPeekVersions("NIV", "KJV", "rv1909", bundledVersions),
+        )
+
+        val verses = listOf(
+            BibleChapter(b = "40", c = "17", v = "20", t = "Faith"),
+            BibleChapter(b = "40", c = "17", v = "21", t = "[]"),
+            BibleChapter(b = "40", c = "17", v = "22", t = "Galilee"),
+        )
+        val chapterState = BibleChapterUIState(
+            bookId = 40,
+            chapterId = 17,
+            version = "BBE",
+            verses = verses,
+        )
+        assertNotNull(extractVerseFromChapter(chapterState, 20))
+        assertNull(extractVerseFromChapter(chapterState, 21))
+        assertEquals(28, resolveQuickPeekTargetVerse(28..28, 5, verses))
+        assertEquals(5, resolveQuickPeekTargetVerse(null, 5, verses))
+        assertEquals(20, resolveQuickPeekTargetVerse(null, null, verses))
+
+        // Stepping skips omitted placeholder verse 21 and clamps at bounds.
+        assertEquals(22, adjacentQuickPeekVerse(20, 1, verses))
+        assertEquals(20, adjacentQuickPeekVerse(22, -1, verses))
+        assertNull(adjacentQuickPeekVerse(20, -1, verses))
+        assertNull(adjacentQuickPeekVerse(22, 1, verses))
+
+        assertEquals(-250, computeCenteredLazyItemOffset(viewportHeightPx = 600, itemHeightPx = 100))
+        assertEquals(0, computeCenteredLazyItemOffset(viewportHeightPx = 100, itemHeightPx = 200))
     }
 }

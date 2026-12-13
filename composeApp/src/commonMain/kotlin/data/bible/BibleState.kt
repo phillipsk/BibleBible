@@ -509,6 +509,32 @@ internal object BibleState {
 
     var parallelAudioVersion by mutableStateOf<String?>(null)
 
+    var activeReaderCenteredVerse by mutableStateOf<Int?>(null)
+
+    var quickPeekVerseNumber by mutableStateOf<Int?>(null)
+        private set
+
+    var quickPeekBookId by mutableStateOf<String?>(null)
+        private set
+
+    var quickPeekChapter by mutableStateOf<Int?>(null)
+        private set
+
+    var quickPeekExtraVersion by mutableStateOf("")
+        private set
+
+    var quickPeekVersionChapters by mutableStateOf<Map<String, BibleChapterUIState>>(emptyMap())
+        private set
+
+    var quickPeekLoadingVersions by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    var quickPeekErrors by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    val isQuickPeekOpen: Boolean
+        get() = quickPeekVerseNumber != null && quickPeekBookId != null && quickPeekChapter != null
+
     val isParallelModeActive: Boolean
         get() = parallelEnabled && data.config.CloudSessionManager.parallelComparisonEnabled
 
@@ -707,6 +733,119 @@ internal object BibleState {
         parallelSecondaryError = null
     }
 
+    fun resolvedQuickPeekVersions(): List<String> =
+        resolveQuickPeekVersions(
+            primaryVersion = selectedVersion,
+            secondaryVersion = resolvedSecondaryVersion(),
+            extraVersion = quickPeekExtraVersion,
+            availableVersions = bibleVersions.data,
+        )
+
+    fun openQuickPeek(
+        bookId: String,
+        chapter: Int,
+        verseNumber: Int,
+        source: String = "verse_tap",
+    ) {
+        if (!CloudSessionManager.parallelComparisonEnabled || bibleVersions.data.size < 2) return
+        val cleanBookId = bookId.trim().uppercase()
+        if (cleanBookId.isEmpty()) return
+        val safeChapter = chapter.coerceAtLeast(1)
+        val safeVerse = verseNumber.coerceAtLeast(1)
+        if (!quickPeekBookId.equals(cleanBookId, ignoreCase = true) || quickPeekChapter != safeChapter) {
+            quickPeekVersionChapters = emptyMap()
+            quickPeekLoadingVersions = emptySet()
+            quickPeekErrors = emptyMap()
+        }
+        quickPeekBookId = cleanBookId
+        quickPeekChapter = safeChapter
+        quickPeekVerseNumber = safeVerse
+        AnalyticsTracker.track(
+            name = "parallel_quick_peek_opened",
+            category = "reading",
+            properties = mapOf(
+                "source" to source,
+                "verse" to safeVerse.toString(),
+                "primary" to selectedVersion,
+                "secondary" to resolvedSecondaryVersion(),
+            ),
+        )
+    }
+
+    fun openQuickPeekForCurrentChapter(source: String = "settings"): Boolean {
+        if (!CloudSessionManager.parallelComparisonEnabled || bibleVersions.data.size < 2) return false
+        val cleanBookId = selectedBook.bookId.trim().uppercase()
+        if (cleanBookId.isEmpty()) return false
+        val chapterNum = bibleChapter?.chapterId
+            ?: selectedChapter.substringAfter('.').toIntOrNull()
+            ?: 1
+        val safeChapter = chapterNum.coerceAtLeast(1)
+        val targetVerse = resolveQuickPeekTargetVerse(
+            highlightedRange = effectiveHighlightRangeForChapter(cleanBookId, safeChapter),
+            centeredVerse = activeReaderCenteredVerse,
+            availableVerses = bibleChapter?.verses.orEmpty(),
+        )
+        openQuickPeek(
+            bookId = cleanBookId,
+            chapter = safeChapter,
+            verseNumber = targetVerse,
+            source = source,
+        )
+        return true
+    }
+
+    fun updateQuickPeekVerse(verseNumber: Int) {
+        if (!isQuickPeekOpen) return
+        quickPeekVerseNumber = verseNumber.coerceAtLeast(1)
+    }
+
+    fun updateQuickPeekExtraVersion(version: String) {
+        val target = normalizedTranslation(version)
+        if (!target.equals(selectedVersion, ignoreCase = true) &&
+            !target.equals(resolvedSecondaryVersion(), ignoreCase = true)
+        ) {
+            quickPeekExtraVersion = target
+        }
+    }
+
+    fun setQuickPeekVersionLoading(
+        version: String,
+        loading: Boolean,
+        error: String? = null,
+    ) {
+        val clean = version.trim().uppercase()
+        if (clean.isEmpty()) return
+        quickPeekLoadingVersions = if (loading) {
+            quickPeekLoadingVersions + clean
+        } else {
+            quickPeekLoadingVersions - clean
+        }
+        quickPeekErrors = if (error != null) {
+            quickPeekErrors + (clean to error)
+        } else {
+            quickPeekErrors - clean
+        }
+    }
+
+    fun updateQuickPeekVersionChapter(
+        version: String,
+        chapterState: BibleChapterUIState,
+    ) {
+        val clean = version.trim().uppercase()
+        if (clean.isEmpty()) return
+        quickPeekVersionChapters = quickPeekVersionChapters + (clean to chapterState)
+        quickPeekLoadingVersions = quickPeekLoadingVersions - clean
+        quickPeekErrors = quickPeekErrors - clean
+    }
+
+    fun closeQuickPeek() {
+        quickPeekVerseNumber = null
+        quickPeekBookId = null
+        quickPeekChapter = null
+        quickPeekLoadingVersions = emptySet()
+        quickPeekErrors = emptyMap()
+    }
+
     fun resetParallelStateForTesting() {
         parallelEnabled = false
         secondaryVersion = ""
@@ -717,6 +856,10 @@ internal object BibleState {
         parallelSecondaryError = null
         parallelAudioVersion = null
         parallelPrefsBackingOverrideForTesting = null
+        activeReaderCenteredVerse = null
+        quickPeekExtraVersion = ""
+        quickPeekVersionChapters = emptyMap()
+        closeQuickPeek()
     }
 
     private fun swapLoadedChapterStatesIfMatching() {
@@ -812,6 +955,13 @@ internal object BibleState {
         ) {
             clearHighlightedVerse()
         }
+        if (isQuickPeekOpen &&
+            (!quickPeekBookId.equals(selectedBook.bookId, ignoreCase = true) ||
+                (resolvedChapterNum != null && quickPeekChapter != resolvedChapterNum))
+        ) {
+            closeQuickPeek()
+            activeReaderCenteredVerse = null
+        }
         selectedChapter = resolved
     }
 
@@ -824,6 +974,10 @@ internal object BibleState {
             ) {
                 clearHighlightedVerse()
             }
+            if (isQuickPeekOpen && !quickPeekBookId.equals(newBook.bookId, ignoreCase = true)) {
+                closeQuickPeek()
+            }
+            activeReaderCenteredVerse = null
         }
         selectedBook = newBook
     }
@@ -843,6 +997,8 @@ internal object BibleState {
     internal fun restoreReadingLocation(book: BookData, chapter: Int, fromHomeDailyVerse: Boolean = false) {
         // Explicit navigation jumps (home/history/deep links/Shorts Read Now) always start in scripture view
         GeminiModel.cancelPendingSummary(preserveShowSummary = false)
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         updateSelectedBook(book)
         dailyVerseSwipeOrigin = if (fromHomeDailyVerse) book.bookId to chapter else null
         updateSelectedChapter("${book.bookId}.$chapter")
@@ -876,6 +1032,8 @@ internal object BibleState {
         parallelSecondaryChapter = null
         parallelSecondaryLoading = false
         parallelSecondaryError = null
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         clearPendingTargetVerse()
         clearHighlightedVerse()
         GeminiModel.cancelPendingSummary()
@@ -1068,6 +1226,8 @@ internal object BibleState {
         isInlineSearchFocused = false
         inlineSearchQuery = ""
         showReadingPlans = false
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -1087,6 +1247,8 @@ internal object BibleState {
         isInlineSearchFocused = false
         inlineSearchQuery = ""
         showReadingPlans = false
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -1096,6 +1258,8 @@ internal object BibleState {
 
     internal fun navigateBackFromReader() {
         GeminiModel.cancelPendingSummary()
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         if (returnToShortsOnBack) {
             returnToShortsOnBack = false
             clearHighlightedVerse()

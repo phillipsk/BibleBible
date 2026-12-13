@@ -364,6 +364,44 @@ internal suspend fun fetchParallelChapter(
     }
 }
 
+internal suspend fun fetchChapterForQuickPeek(
+    book: BookData,
+    chapter: Int,
+    version: String,
+    client: HttpClient = httpClientCloudGateway,
+): Result<BibleChapterUIState> {
+    if (chapter < 1) {
+        return Result.failure(IllegalArgumentException("Invalid chapter $chapter"))
+    }
+    val cleanVersion = version.trim().uppercase().ifEmpty { "KJV" }
+    val bookId = BibleState.getBookOrdinal(book.remoteKey)
+    return try {
+        var deliveredState: BibleChapterUIState? = null
+        fetchAndDeliverChapter(
+            bookId = bookId,
+            chapter = chapter,
+            version = cleanVersion,
+            client = client,
+            requestId = 0L,
+            isStillLatest = { true },
+            deliver = { verses, chapterCount, resolvedVersion ->
+                deliveredState = BibleState.buildBibleChapterUIState(verses, chapterCount, resolvedVersion)
+            },
+        )
+        val result = deliveredState
+        if (result != null && result.verses.isNotEmpty()) {
+            Result.success(result)
+        } else {
+            Result.failure(IOException("Unable to load $cleanVersion"))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Napier.w("fetchChapterForQuickPeek failed ($cleanVersion $bookId:$chapter): ${e.message}", tag = "IQ093")
+        Result.failure(e)
+    }
+}
+
 private suspend fun fetchAndDeliverChapter(
     bookId: Int,
     chapter: Int,

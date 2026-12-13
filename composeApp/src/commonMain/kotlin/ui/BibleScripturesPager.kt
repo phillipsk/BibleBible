@@ -71,8 +71,10 @@ import data.bible.BibleChapterUIState
 import data.bible.BibleState
 import data.bible.BibleVersion
 import data.bible.BookData
+import data.bible.adjacentQuickPeekVerse
 import data.bible.currentTimeMillis
 import data.bible.fetchBibleChapter
+import data.bible.fetchChapterForQuickPeek
 import data.bible.fetchSecondaryBibleChapter
 import data.bible.prefetchBibleChapter
 import data.bible.resolveParallelAudioSelection
@@ -85,7 +87,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import ui.audio.ChapterAudioMiniBar
+import ui.parallel.ParallelQuickPeekSheet
 import ui.parallel.ParallelScripturesView
+import ui.parallel.isParallelWideLayout
 import ui.plans.PlanReaderCompletionBar
 import ui.plans.PlanReaderTopStrip
 
@@ -122,6 +126,9 @@ internal fun BibleScripturesPager(
     loadSecondaryChapter: suspend (BookData, Int, String) -> Unit = { book, chapter, version ->
         fetchSecondaryBibleChapter(book, chapter, version)
     },
+    loadQuickPeekChapter: suspend (BookData, Int, String) -> Result<BibleChapterUIState> = { book, chapter, version ->
+        fetchChapterForQuickPeek(book, chapter, version)
+    },
     prefetchChapter: suspend (BookData, Int, String) -> Unit = { book, chapter, version ->
         prefetchBibleChapter(book, chapter, version)
     },
@@ -136,8 +143,15 @@ internal fun BibleScripturesPager(
     val bookId = BibleState.getBookOrdinal(selectedBook.remoteKey).coerceAtLeast(1)
     val sameBook = chapters.bookId == bookId
     val chapterCount = if (sameBook) chapters.chapterList?.size?.coerceAtLeast(1) ?: 1 else 1
-    val isParallelActive = BibleState.isParallelModeActive
+    val parallelFeatureAvailable = CloudSessionManager.parallelComparisonEnabled &&
+        BibleState.bibleVersions.data.size >= 2
+    val isParallelActive = parallelFeatureAvailable && BibleState.isParallelModeActive
     val secondaryVersion = BibleState.resolvedSecondaryVersion()
+    val quickPeekVersions = if (parallelFeatureAvailable) {
+        BibleState.resolvedQuickPeekVersions()
+    } else {
+        emptyList()
+    }
     val tutorialEnabled = CloudSessionManager.featureFlags.readerTutorialEnabled
     val reminderDays = CloudSessionManager.featureFlags.readerTutorialReminderDays
     var tutorialDismissed by remember { mutableStateOf(false) }
@@ -278,7 +292,61 @@ internal fun BibleScripturesPager(
             }
         }
 
-        Column(Modifier.fillMaxSize()) {
+        LaunchedEffect(
+            BibleState.isQuickPeekOpen,
+            BibleState.quickPeekBookId,
+            BibleState.quickPeekChapter,
+            quickPeekVersions,
+            chapters.text,
+            chapters.version,
+            BibleState.parallelSecondaryChapter,
+        ) {
+            if (!BibleState.isQuickPeekOpen) return@LaunchedEffect
+            val peekChapter = BibleState.quickPeekChapter ?: return@LaunchedEffect
+            if (!BibleState.quickPeekBookId.equals(selectedBook.bookId, ignoreCase = true)) {
+                return@LaunchedEffect
+            }
+            if (sameBook && chapters.chapterId == peekChapter && chapters.text != null) {
+                val loadedVer = chapters.version?.trim()?.uppercase().orEmpty()
+                if (loadedVer.isNotEmpty() && BibleState.quickPeekVersionChapters[loadedVer] == null) {
+                    BibleState.updateQuickPeekVersionChapter(loadedVer, chapters)
+                }
+            }
+            val sec = BibleState.parallelSecondaryChapter
+            if (sec != null && sec.bookId == bookId && sec.chapterId == peekChapter && sec.text != null) {
+                val secVer = sec.version?.trim()?.uppercase().orEmpty()
+                if (secVer.isNotEmpty() && BibleState.quickPeekVersionChapters[secVer] == null) {
+                    BibleState.updateQuickPeekVersionChapter(secVer, sec)
+                }
+            }
+            quickPeekVersions.forEach { ver ->
+                val cleanVer = ver.trim().uppercase()
+                if (cleanVer.isNotEmpty() &&
+                    BibleState.quickPeekVersionChapters[cleanVer] == null &&
+                    cleanVer !in BibleState.quickPeekLoadingVersions &&
+                    BibleState.quickPeekErrors[cleanVer] == null
+                ) {
+                    scope.launch {
+                        BibleState.setQuickPeekVersionLoading(cleanVer, loading = true)
+                        loadQuickPeekChapter(selectedBook, peekChapter, cleanVer)
+                            .onSuccess { loaded ->
+                                BibleState.updateQuickPeekVersionChapter(cleanVer, loaded)
+                            }
+                            .onFailure { err ->
+                                BibleState.setQuickPeekVersionLoading(
+                                    version = cleanVer,
+                                    loading = false,
+                                    error = err.message ?: "Unable to load $cleanVer",
+                                )
+                            }
+                    }
+                }
+            }
+        }
+
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val isWideReader = isParallelWideLayout(maxWidth)
+            Column(Modifier.fillMaxSize()) {
             if (sameBook && !chapters.chapterList.isNullOrEmpty()) {
                 val chapterListState = rememberLazyListState()
                 val density = LocalDensity.current
@@ -614,6 +682,18 @@ internal fun BibleScripturesPager(
                                                 loadSecondaryChapter(selectedBook, targetChapter, secondaryVersion)
                                             }
                                         },
+                                        onVerseTap = if (parallelFeatureAvailable) {
+                                            { tappedVerse ->
+                                                BibleState.openQuickPeek(
+                                                    bookId = selectedBook.bookId,
+                                                    chapter = targetChapter,
+                                                    verseNumber = tappedVerse,
+                                                    source = "verse_tap",
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
                                         onFontGestureUsed = { dismissGestureTutorial("gesture") },
                                         onScrollInteraction = {
                                             scope.launch {
@@ -632,6 +712,7 @@ internal fun BibleScripturesPager(
                                         pendingVersionRestore = activePendingVersionRestore.takeIf { isChapterReady },
                                         onVersionRestoreConsumed = { versionAnchorTracker.consumePendingRestore(it) },
                                         onCenteredAnchorChanged = { anchor ->
+                                            BibleState.activeReaderCenteredVerse = anchor.verseNumber
                                             if (isChapterReady) {
                                                 versionAnchorTracker.recordAnchor(
                                                     bookId = bookId,
@@ -641,6 +722,18 @@ internal fun BibleScripturesPager(
                                                     anchor = anchor,
                                                 )
                                             }
+                                        },
+                                        onVerseTap = if (parallelFeatureAvailable) {
+                                            { tappedVerse ->
+                                                BibleState.openQuickPeek(
+                                                    bookId = selectedBook.bookId,
+                                                    chapter = targetChapter,
+                                                    verseNumber = tappedVerse,
+                                                    source = "verse_tap",
+                                                )
+                                            }
+                                        } else {
+                                            null
                                         },
                                     )
                                 }
@@ -680,6 +773,80 @@ internal fun BibleScripturesPager(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+            val peekVerse = BibleState.quickPeekVerseNumber
+            val peekChapter = BibleState.quickPeekChapter
+            val currentSettledChapter = (pagerState.settledPage + 1).coerceAtLeast(1)
+            if (parallelFeatureAvailable &&
+                !showAISummary &&
+                peekVerse != null &&
+                peekChapter != null &&
+                BibleState.quickPeekBookId.equals(selectedBook.bookId, ignoreCase = true) &&
+                peekChapter == currentSettledChapter
+            ) {
+                val primaryKey = bibleVersion.trim().uppercase()
+                val availableVersesForStep = BibleState.quickPeekVersionChapters[primaryKey]?.verses
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: chapters.verses.takeIf { sameBook && chapters.chapterId == peekChapter }.orEmpty()
+                val prevVerse = adjacentQuickPeekVerse(peekVerse, -1, availableVersesForStep)
+                val nextVerse = adjacentQuickPeekVerse(peekVerse, 1, availableVersesForStep)
+                val bookLabel = selectedBook.name?.takeIf { it.isNotBlank() }
+                    ?: selectedBook.cleanedName
+                    ?: selectedBook.bookId
+                ParallelQuickPeekSheet(
+                    bookName = bookLabel,
+                    chapter = peekChapter,
+                    verseNumber = peekVerse,
+                    versions = quickPeekVersions,
+                    availableVersions = BibleState.bibleVersions.data,
+                    chaptersByVersion = BibleState.quickPeekVersionChapters,
+                    loadingVersions = BibleState.quickPeekLoadingVersions,
+                    errorsByVersion = BibleState.quickPeekErrors,
+                    isWideLayout = isWideReader,
+                    isFullParallelActive = isParallelActive,
+                    canStepPrev = prevVerse != null,
+                    canStepNext = nextVerse != null,
+                    selectedFontSize = BibleState.selectedFontSize,
+                    onStepVerse = { delta ->
+                        val target = if (delta < 0) prevVerse else nextVerse
+                        if (target != null) {
+                            BibleState.updateQuickPeekVerse(target)
+                        }
+                    },
+                    onSelectCompanionVersion = { chosen ->
+                        BibleState.updateQuickPeekExtraVersion(chosen)
+                    },
+                    onOpenFullParallel = {
+                        BibleState.closeQuickPeek()
+                        BibleState.focusScriptureVerse(
+                            bookId = selectedBook.bookId,
+                            chapter = peekChapter,
+                            verseStart = peekVerse,
+                            verseEnd = peekVerse,
+                        )
+                        BibleState.setParallelEnabled(true)
+                    },
+                    onRetryVersion = { retryVer ->
+                        val cleanVer = retryVer.trim().uppercase()
+                        scope.launch {
+                            BibleState.setQuickPeekVersionLoading(cleanVer, loading = true)
+                            loadQuickPeekChapter(selectedBook, peekChapter, cleanVer)
+                                .onSuccess { loaded ->
+                                    BibleState.updateQuickPeekVersionChapter(cleanVer, loaded)
+                                }
+                                .onFailure { err ->
+                                    BibleState.setQuickPeekVersionLoading(
+                                        version = cleanVer,
+                                        loading = false,
+                                        error = err.message ?: "Unable to load $cleanVer",
+                                    )
+                                }
+                        }
+                    },
+                    onDismiss = { BibleState.closeQuickPeek() },
                 )
             }
         }

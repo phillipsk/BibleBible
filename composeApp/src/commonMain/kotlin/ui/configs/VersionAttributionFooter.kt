@@ -100,31 +100,53 @@ internal fun DualVersionAttributionFooter(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (secondaryVersion == null ||
-        primaryVersion?.abbreviation.equals(secondaryVersion.abbreviation, ignoreCase = true)
-    ) {
+    val versions = buildList {
+        if (primaryVersion != null) add(primaryVersion)
+        if (secondaryVersion != null &&
+            !primaryVersion?.abbreviation.equals(secondaryVersion.abbreviation, ignoreCase = true)
+        ) {
+            add(secondaryVersion)
+        }
+    }
+    MultiVersionAttributionFooter(
+        versions = versions,
+        testTagPrefix = testTagPrefix,
+        compact = compact,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MultiVersionAttributionFooter(
+    versions: List<BibleVersion>,
+    testTagPrefix: String,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val distinctVersions = versions.distinctBy { it.shortChipLabel }
+    if (distinctVersions.isEmpty()) return
+    if (distinctVersions.size == 1) {
         VersionAttributionFooter(
-            version = primaryVersion ?: secondaryVersion,
+            version = distinctVersions.first(),
             testTagPrefix = testTagPrefix,
             compact = compact,
             modifier = modifier,
         )
         return
     }
-    val versions = listOfNotNull(primaryVersion, secondaryVersion)
-    if (versions.isEmpty()) return
 
-    val copyrights = versions.mapNotNull { ver ->
+    val copyrights = distinctVersions.mapNotNull { ver ->
         val text = ver.copyright?.trim().orEmpty()
         if (text.isEmpty()) null else ver.shortChipLabel to text
     }
-    val publisherLinks = versions.mapNotNull { ver ->
+    val publisherLinks = distinctVersions.mapNotNull { ver ->
         val url = ver.attributionUrl?.trim().orEmpty()
         if (!url.startsWith("https://")) return@mapNotNull null
         val label = ver.attributionLabel?.trim().orEmpty().ifEmpty { "${ver.shortChipLabel} Rights" }
         Triple(ver.shortChipLabel, label, url)
     }
-    val showStarter = versions.any { it.requiresStarterLink }
+    val showStarter = distinctVersions.any { it.requiresStarterLink }
     if (copyrights.isEmpty() && publisherLinks.isEmpty() && !showStarter) return
 
     val uriHandler = LocalUriHandler.current

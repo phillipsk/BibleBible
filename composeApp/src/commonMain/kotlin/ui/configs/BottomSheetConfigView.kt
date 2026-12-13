@@ -111,10 +111,10 @@ internal fun BottomSheetConfigView(
         bibleVersionsList.data.size >= 2 &&
         BibleState.isParallelModeActive
     val bottomSheetHeight = when {
-        isDesktopPlatform() && isParallelActive -> 460.dp
-        isDesktopPlatform() -> 360.dp
-        isParallelActive -> 620.dp
-        else -> 560.dp
+        isDesktopPlatform() && isParallelActive -> 480.dp
+        isDesktopPlatform() -> 400.dp
+        isParallelActive -> 650.dp
+        else -> 600.dp
     }
     Column(
         modifier = Modifier
@@ -146,6 +146,11 @@ internal fun BottomSheetConfigView(
                 ParallelComparisonSheetSection(
                     bibleVersionsList = bibleVersionsList,
                     onInteraction = { interactionNonce++ },
+                    onOpenQuickPeek = {
+                        interactionNonce++
+                        scope.launch { bottomSheetState.collapse() }
+                        BibleState.openQuickPeekForCurrentChapter(source = "settings")
+                    },
                     onSwapOrAutoSwapPrimary = { newPrimary ->
                         scope.launch {
                             updateUserPrefsBibleVersion(newPrimary)
@@ -409,6 +414,7 @@ private fun DailyVerseNotificationToggleRow(
 private fun ParallelComparisonSheetSection(
     bibleVersionsList: BibleVersions,
     onInteraction: () -> Unit,
+    onOpenQuickPeek: () -> Unit,
     onSwapOrAutoSwapPrimary: (String) -> Unit,
 ) {
     val gold = Color(0xFFFBD38D)
@@ -426,6 +432,52 @@ private fun ParallelComparisonSheetSection(
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .testTag("bottom_sheet_parallel_section"),
     ) {
+        if (!BibleState.showHomePage && BibleState.selectedBook.bookId.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0x1CFBD38D),
+                border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+                elevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenQuickPeek)
+                    .testTag("bottom_sheet_quick_peek_btn"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    ) {
+                        Text(
+                            text = "Quick-Peek Compare Verse",
+                            color = gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Compare a verse across translations",
+                            color = MaterialTheme.colors.onSurface.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Text(
+                        text = "Open >",
+                        color = gold,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,

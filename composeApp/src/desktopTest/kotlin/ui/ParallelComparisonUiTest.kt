@@ -46,12 +46,14 @@ import ui.audio.ChapterAudioMiniBar
 import ui.audio.PlatformChapterAudioPlayer
 import ui.configs.BottomSheetConfigView
 import ui.configs.ChapterTopBar
+import ui.parallel.ParallelQuickPeekSheet
 import ui.parallel.ParallelScripturesView
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class, ExperimentalMaterialApi::class)
@@ -232,7 +234,7 @@ class ParallelComparisonUiTest {
     }
 
     @Test
-    fun topBarPairChipReplacesRailInParallelModeAndAutoSwaps() = runComposeUiTest {
+    fun topBarToggleOpensQuickPeekOnPhoneAndModeCOnTabletWithAutoSwap() = runComposeUiTest {
         val chronBook = BookData(
             id = "2CH",
             name = "2 Chronicles",
@@ -241,10 +243,11 @@ class ParallelComparisonUiTest {
         )
         BibleState.updateSelectedBook(chronBook)
         BibleState.updateSelectedVersion("NIV")
+        var useWide by mutableStateOf(false)
 
         setContent {
             BibleBibleTheme {
-                Box(modifier = Modifier.size(390.dp, 80.dp)) {
+                Box(modifier = Modifier.size(if (useWide) 720.dp else 390.dp, 80.dp)) {
                     ChapterTopBar(
                         showHomePage = false,
                         onBackClick = {},
@@ -259,6 +262,18 @@ class ParallelComparisonUiTest {
         onNodeWithTag("top_bar_version_rail").assertIsDisplayed()
         onNodeWithTag("top_bar_parallel_toggle").assertIsDisplayed()
 
+        // On compact phone width (<600dp), top-bar compare toggle opens Mode D Quick-Peek.
+        onNodeWithTag("top_bar_parallel_toggle").performClick()
+        waitForIdle()
+        assertTrue(BibleState.isQuickPeekOpen)
+        assertFalse(BibleState.isParallelModeActive)
+        onNodeWithTag("top_bar_parallel_toggle").performClick()
+        waitForIdle()
+        assertFalse(BibleState.isQuickPeekOpen)
+
+        // On wide tablet width (>=600dp), top-bar compare toggle activates Mode C and swaps cleanly.
+        useWide = true
+        waitForIdle()
         onNodeWithTag("top_bar_parallel_toggle").performClick()
         waitForIdle()
         assertTrue(BibleState.isParallelModeActive)
@@ -530,5 +545,314 @@ class ParallelComparisonUiTest {
         waitForIdle()
         assertEquals(1, fetchCalls)
         assertEquals("https://audio.example/bsb_jhn3.mp3", stubPlayer.lastPlayedUrl)
+    }
+
+    @Test
+    fun quickPeekSheetRendersThreeVersionsStepsVersesIsolatesRtlAndEscalates() = runComposeUiTest {
+        var currentVerse by mutableStateOf(28)
+        var escalated = false
+        var selectedExtra by mutableStateOf("")
+        val romNiv = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "NIV",
+            verses = listOf(
+                BibleChapter(b = "45", c = "8", v = "27", t = "He who searches our hearts knows the mind of the Spirit."),
+                BibleChapter(b = "45", c = "8", v = "28", t = "And we know that in all things God works for the good."),
+                BibleChapter(b = "45", c = "8", v = "29", t = "For those God foreknew he also predestined."),
+            ),
+        )
+        val romKjv = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "KJV",
+            verses = listOf(
+                BibleChapter(b = "45", c = "8", v = "27", t = "And he that searcheth the hearts knoweth."),
+                BibleChapter(b = "45", c = "8", v = "28", t = "And we know that all things work together for good."),
+                BibleChapter(b = "45", c = "8", v = "29", t = "For whom he did foreknow, he also did predestinate."),
+            ),
+        )
+        val romSvd = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "SVD",
+            verses = listOf(
+                BibleChapter(b = "45", c = "8", v = "27", t = "ولكن الذي يفحص القلوب يعلم."),
+                BibleChapter(b = "45", c = "8", v = "28", t = "ونحن نعلم أن كل الأشياء تعمل معا للخير."),
+                BibleChapter(b = "45", c = "8", v = "29", t = "لأن الذين سبق فعرفهم سبق فعينهم."),
+            ),
+        )
+
+        setContent {
+            BibleBibleTheme {
+                Box(modifier = Modifier.size(390.dp, 780.dp)) {
+                    ParallelQuickPeekSheet(
+                        bookName = "Romans",
+                        chapter = 8,
+                        verseNumber = currentVerse,
+                        versions = listOf("NIV", "KJV", "SVD"),
+                        availableVersions = bundledVersions,
+                        chaptersByVersion = mapOf(
+                            "NIV" to romNiv,
+                            "KJV" to romKjv,
+                            "SVD" to romSvd,
+                        ),
+                        loadingVersions = emptySet(),
+                        errorsByVersion = emptyMap(),
+                        isWideLayout = false,
+                        isFullParallelActive = false,
+                        canStepPrev = currentVerse > 27,
+                        canStepNext = currentVerse < 29,
+                        selectedFontSize = 22f,
+                        onStepVerse = { delta -> currentVerse += delta },
+                        onSelectCompanionVersion = { selectedExtra = it },
+                        onOpenFullParallel = { escalated = true },
+                        onRetryVersion = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        onNodeWithTag("parallel_quick_peek_sheet").assertIsDisplayed()
+        onNodeWithTag("quick_peek_reference_title").assertIsDisplayed()
+        onNodeWithText("Romans 8:28").assertIsDisplayed()
+        onNodeWithTag("quick_peek_card_NIV").assertIsDisplayed()
+        onNodeWithTag("quick_peek_card_KJV").assertIsDisplayed()
+        onNodeWithTag("quick_peek_card_SVD").assertIsDisplayed()
+        assertEquals(
+            LayoutDirection.Ltr,
+            onNodeWithTag("quick_peek_card_content_NIV").fetchSemanticsNode().layoutInfo.layoutDirection,
+        )
+        assertEquals(
+            LayoutDirection.Rtl,
+            onNodeWithTag("quick_peek_card_content_SVD").fetchSemanticsNode().layoutInfo.layoutDirection,
+        )
+
+        onNodeWithTag("quick_peek_next_verse").performClick()
+        waitForIdle()
+        assertEquals(29, currentVerse)
+        onNodeWithText("Romans 8:29").assertIsDisplayed()
+
+        onNodeWithTag("quick_peek_chip_BSB").performClick()
+        waitForIdle()
+        assertEquals("BSB", selectedExtra)
+
+        onNodeWithTag("quick_peek_open_full_parallel").performClick()
+        waitForIdle()
+        assertTrue(escalated)
+    }
+
+    @Test
+    fun bottomSheetQuickPeekButtonOpensSheetOnHighlightedVerse() = runComposeUiTest {
+        val romans = bundledBooks.data!!.first { it.bookId == "ROM" }
+        BibleState.showHomePage = false
+        BibleState.updateSelectedBook(romans)
+        BibleState.updateSelectedVersion("KJV")
+        BibleState.updateBibleChapter(
+            listOf(
+                BibleChapter(b = "45", c = "8", v = "1", t = "There is therefore now no condemnation."),
+                BibleChapter(b = "45", c = "8", v = "28", t = "And we know that all things work together for good."),
+            ),
+            null,
+            "KJV",
+        )
+        BibleState.focusScriptureVerse("ROM", 8, 28, 28)
+        lateinit var scaffoldState: androidx.compose.material.BottomSheetScaffoldState
+
+        setContent {
+            BibleBibleTheme {
+                scaffoldState = rememberBottomSheetScaffoldState(
+                    bottomSheetState = rememberBottomSheetState(BottomSheetValue.Expanded)
+                )
+                Box(modifier = Modifier.size(440.dp, 720.dp)) {
+                    BottomSheetScaffold(
+                        scaffoldState = scaffoldState,
+                        sheetPeekHeight = 0.dp,
+                        sheetContent = {
+                            BottomSheetConfigView(
+                                bibleVersionsList = BibleVersions(bundledVersions),
+                                showAISummary = false,
+                                bottomSheetState = scaffoldState.bottomSheetState,
+                                autoDismissDelayMs = 0L,
+                                onInitialLoad = {},
+                            )
+                        },
+                    ) {
+                        Box(modifier = Modifier.size(440.dp, 720.dp))
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        onNodeWithTag("bottom_sheet_quick_peek_btn").assertIsDisplayed().performClick()
+        waitForIdle()
+        assertTrue(BibleState.isQuickPeekOpen)
+        assertEquals("ROM", BibleState.quickPeekBookId)
+        assertEquals(8, BibleState.quickPeekChapter)
+        assertEquals(28, BibleState.quickPeekVerseNumber)
+        BibleState.showHomePage = true
+    }
+
+    @Test
+    fun modeASplitCentersTargetVerseEvenWhenSecondaryLoadsAsynchronously() = runComposeUiTest {
+        val romans = bundledBooks.data!!.first { it.bookId == "ROM" }
+        BibleState.updateSelectedBook(romans)
+        BibleState.updateSelectedVersion("NIV")
+        val primaryVerses = (1..39).map { v ->
+            BibleChapter(
+                b = "45",
+                c = "8",
+                v = v.toString(),
+                t = "Primary Romans chapter 8 verse $v with enough commentary words to wrap across multiple reader lines.",
+            )
+        }
+        val secondaryVerses = (1..39).map { v ->
+            BibleChapter(
+                b = "45",
+                c = "8",
+                v = v.toString(),
+                t = "Comparison Romans chapter 8 verse $v rendered asynchronously with multiple wrapped lines in bottom pane.",
+            )
+        }
+        val primary = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "NIV",
+            text = primaryVerses.joinToString(" ") { "[${it.v}] ${it.t}" },
+            verses = primaryVerses,
+        )
+        val secondary = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "KJV",
+            text = secondaryVerses.joinToString(" ") { "[${it.v}] ${it.t}" },
+            verses = secondaryVerses,
+        )
+        var loadedSecondary by mutableStateOf<BibleChapterUIState?>(null)
+        var loadingSecondary by mutableStateOf(true)
+
+        BibleState.focusScriptureVerse("ROM", 8, 28, 28)
+
+        setContent {
+            BibleBibleTheme {
+                Box(modifier = Modifier.size(390.dp, 780.dp)) {
+                    ParallelScripturesView(
+                        primaryChapter = primary,
+                        secondaryChapter = loadedSecondary,
+                        primaryVersion = "NIV",
+                        secondaryVersion = "KJV",
+                        secondaryLoading = loadingSecondary,
+                        secondaryError = null,
+                        splitRatio = 0.5f,
+                        syncEnabled = true,
+                        selectedFontSize = 22f,
+                        onFontSizeChanged = {},
+                        onSplitRatioChange = {},
+                        onSplitRatioCommit = {},
+                        onToggleSync = {},
+                        onSwapVersions = {},
+                        onRetrySecondary = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        // Primary scrolled to verse 28, while pendingTargetVerse remains active until secondary loads.
+        val primaryTextTop = onNodeWithTag("parallel_primary_text").fetchSemanticsNode().positionInRoot.y
+        assertTrue(primaryTextTop < -100f, "Expected primary pane to scroll down to verse 28, top=$primaryTextTop")
+        assertEquals(28, BibleState.pendingTargetVerse)
+
+        // Secondary chapter arrives asynchronously.
+        loadedSecondary = secondary
+        loadingSecondary = false
+        waitForIdle()
+
+        val secondaryHeaderBottom = onNodeWithTag("parallel_secondary_header").fetchSemanticsNode().boundsInRoot.bottom
+        val secondaryTextTop = onNodeWithTag("parallel_secondary_text").fetchSemanticsNode().positionInRoot.y
+        assertTrue(
+            secondaryTextTop < secondaryHeaderBottom - 100f,
+            "Expected secondary pane to scroll down to verse 28, textTop=$secondaryTextTop headerBottom=$secondaryHeaderBottom",
+        )
+        assertNull(BibleState.pendingTargetVerse)
+    }
+
+    @Test
+    fun modeCColumnsCentersTargetVerseWhenRowsAndSecondaryLoad() = runComposeUiTest {
+        val romans = bundledBooks.data!!.first { it.bookId == "ROM" }
+        BibleState.updateSelectedBook(romans)
+        BibleState.updateSelectedVersion("NIV")
+        val primaryVerses = (1..39).map { v ->
+            BibleChapter(
+                b = "45",
+                c = "8",
+                v = v.toString(),
+                t = "Primary Romans chapter 8 verse $v with multiple lines of text in tablet column.",
+            )
+        }
+        val secondaryVerses = (1..39).map { v ->
+            BibleChapter(
+                b = "45",
+                c = "8",
+                v = v.toString(),
+                t = "Comparison Romans chapter 8 verse $v with multiple lines of text in tablet column.",
+            )
+        }
+        val primary = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "NIV",
+            text = primaryVerses.joinToString(" ") { "[${it.v}] ${it.t}" },
+            verses = primaryVerses,
+        )
+        val secondary = BibleChapterUIState(
+            bookId = 45,
+            chapterId = 8,
+            version = "KJV",
+            text = secondaryVerses.joinToString(" ") { "[${it.v}] ${it.t}" },
+            verses = secondaryVerses,
+        )
+        var loadedSecondary by mutableStateOf<BibleChapterUIState?>(null)
+        var loadingSecondary by mutableStateOf(true)
+
+        BibleState.focusScriptureVerse("ROM", 8, 28, 28)
+
+        setContent {
+            BibleBibleTheme {
+                Box(modifier = Modifier.size(720.dp, 900.dp)) {
+                    ParallelScripturesView(
+                        primaryChapter = primary,
+                        secondaryChapter = loadedSecondary,
+                        primaryVersion = "NIV",
+                        secondaryVersion = "KJV",
+                        secondaryLoading = loadingSecondary,
+                        secondaryError = null,
+                        splitRatio = 0.5f,
+                        syncEnabled = true,
+                        selectedFontSize = 22f,
+                        onFontSizeChanged = {},
+                        onSplitRatioChange = {},
+                        onSplitRatioCommit = {},
+                        onToggleSync = {},
+                        onSwapVersions = {},
+                        onRetrySecondary = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        assertEquals(28, BibleState.pendingTargetVerse)
+
+        loadedSecondary = secondary
+        loadingSecondary = false
+        waitForIdle()
+
+        onNodeWithTag("parallel_col_primary_cell_28").assertIsDisplayed()
+        onNodeWithTag("parallel_col_secondary_cell_28").assertIsDisplayed()
+        assertNull(BibleState.pendingTargetVerse)
     }
 }

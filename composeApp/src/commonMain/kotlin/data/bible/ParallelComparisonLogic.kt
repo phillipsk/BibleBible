@@ -1,6 +1,7 @@
 package data.bible
 
 private val LICENSED_VERSION_ABBRS = setOf("NIV", "NKJV", "NLT", "ESV")
+private val QUICK_PEEK_PUBLIC_DOMAIN_ORDER = listOf("BSB", "KJV", "BBE", "RV1909", "SVD")
 
 internal data class AlignedParallelVerseRow(
     val verseNumber: Int,
@@ -157,6 +158,114 @@ private fun parseVerseOrdinal(rawVerse: String?): Int? {
     val clean = rawVerse?.trim().orEmpty()
     if (clean.isEmpty()) return null
     return clean.toIntOrNull() ?: clean.takeWhile { it.isDigit() }.toIntOrNull()
+}
+
+internal fun resolveQuickPeekVersions(
+    primaryVersion: String,
+    secondaryVersion: String,
+    extraVersion: String = "",
+    availableVersions: List<BibleVersion> = BibleState.bibleVersions.data,
+): List<String> {
+    val primary = primaryVersion.trim().uppercase().ifEmpty { "KJV" }
+    val catalogAbbrs = availableVersions
+        .mapNotNull { it.abbreviation?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
+    val catalogSet = catalogAbbrs.toSet()
+
+    val normalizedSecondary = secondaryVersion.trim().uppercase()
+    val resolvedSecondary = if (
+        normalizedSecondary.isNotEmpty() &&
+        !normalizedSecondary.equals(primary, ignoreCase = true) &&
+        (catalogSet.isEmpty() || normalizedSecondary in catalogSet)
+    ) {
+        normalizedSecondary
+    } else {
+        defaultSecondaryVersionFor(primary, availableVersions)
+    }
+
+    val chosen = linkedSetOf(primary)
+    if (!resolvedSecondary.equals(primary, ignoreCase = true)) {
+        chosen += resolvedSecondary
+    }
+
+    val normalizedExtra = extraVersion.trim().uppercase()
+    if (
+        normalizedExtra.isNotEmpty() &&
+        normalizedExtra !in chosen &&
+        (catalogSet.isEmpty() || normalizedExtra in catalogSet)
+    ) {
+        chosen += normalizedExtra
+        return chosen.toList()
+    }
+
+    val publicDomainCandidates = QUICK_PEEK_PUBLIC_DOMAIN_ORDER.filter { candidate ->
+        candidate !in chosen &&
+            (catalogSet.isEmpty() || candidate in catalogSet) &&
+            availableVersions.firstOrNull { it.abbreviation.equals(candidate, ignoreCase = true) }?.isLicensed != true
+    }
+    val fallbackExtra = publicDomainCandidates.firstOrNull()
+        ?: availableVersions
+            .filter { version ->
+                val abbr = version.abbreviation?.trim()?.uppercase().orEmpty()
+                abbr.isNotEmpty() && abbr !in chosen && !version.isLicensed && abbr !in LICENSED_VERSION_ABBRS
+            }
+            .mapNotNull { it.abbreviation?.trim()?.uppercase() }
+            .firstOrNull()
+        ?: catalogAbbrs.firstOrNull { it !in chosen }
+
+    if (!fallbackExtra.isNullOrBlank()) {
+        chosen += fallbackExtra
+    }
+    return chosen.toList()
+}
+
+internal fun extractVerseFromChapter(
+    chapter: BibleChapterUIState?,
+    verseNumber: Int,
+): BibleChapter? {
+    if (verseNumber < 1) return null
+    return extractOrdinalVerseMap(chapter)[verseNumber]
+}
+
+internal fun resolveQuickPeekTargetVerse(
+    highlightedRange: IntRange?,
+    centeredVerse: Int?,
+    availableVerses: List<BibleChapter>,
+): Int {
+    highlightedRange?.first?.takeIf { it >= 1 }?.let { return it }
+    centeredVerse?.takeIf { it >= 1 }?.let { return it }
+    availableVerses.forEach { verse ->
+        val cleanText = verse.t?.trim().orEmpty()
+        if (cleanText.isNotEmpty() && cleanText != "[]") {
+            parseVerseOrdinal(verse.v)?.takeIf { it >= 1 }?.let { return it }
+        }
+    }
+    return 1
+}
+
+internal fun adjacentQuickPeekVerse(
+    currentVerse: Int,
+    delta: Int,
+    availableVerses: List<BibleChapter>,
+): Int? {
+    if (delta == 0) return currentVerse.takeIf { it >= 1 }
+    val ordinals = availableVerses
+        .asSequence()
+        .filter { verse ->
+            val cleanText = verse.t?.trim().orEmpty()
+            cleanText.isNotEmpty() && cleanText != "[]"
+        }
+        .mapNotNull { parseVerseOrdinal(it.v)?.takeIf { ord -> ord >= 1 } }
+        .distinct()
+        .sorted()
+        .toList()
+    if (ordinals.isEmpty()) {
+        return (currentVerse + delta).takeIf { it >= 1 }
+    }
+    return if (delta < 0) {
+        ordinals.lastOrNull { it < currentVerse }
+    } else {
+        ordinals.firstOrNull { it > currentVerse }
+    }
 }
 
 private fun extractOrdinalVerseMap(chapter: BibleChapterUIState?): Map<Int, BibleChapter> {

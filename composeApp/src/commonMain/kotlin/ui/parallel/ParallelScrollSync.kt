@@ -1,11 +1,14 @@
 package ui.parallel
 
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import data.bible.isRtlVersion
 import data.notifications.findVerseCharacterOffset
+import data.notifications.findVerseCharacterRange
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal const val PARALLEL_WIDE_BREAKPOINT_DP = 600
@@ -166,4 +169,74 @@ internal fun computeSyncedScrollOffset(
     if (sourceMaxScroll <= 0 || sourceMaxScroll == Int.MAX_VALUE) return 0
     val ratio = (sourceScroll.toFloat() / sourceMaxScroll.toFloat()).coerceIn(0f, 1f)
     return (ratio * targetMaxScroll.toFloat()).roundToInt().coerceIn(0, targetMaxScroll)
+}
+
+internal fun computeCenteredVerseScrollOffset(
+    textLayout: TextLayoutResult,
+    verseRanges: Map<Int, IntRange>,
+    rawText: String?,
+    version: String,
+    targetVerseStart: Int,
+    targetVerseEnd: Int,
+    viewportHeightPx: Int,
+    maxScroll: Int,
+    contentInsetPx: Float,
+): Int? {
+    if (textLayout.lineCount == 0 || viewportHeightPx <= 0 || maxScroll == Int.MAX_VALUE) return null
+    val safeStart = targetVerseStart.coerceAtLeast(1)
+    val safeEnd = targetVerseEnd.coerceAtLeast(safeStart)
+    val mappedRanges = (safeStart..safeEnd).mapNotNull { verseRanges[it] }
+    val verseRange = when {
+        mappedRanges.isNotEmpty() -> mappedRanges.first().first..mappedRanges.last().last
+        verseRanges.isNotEmpty() -> verseRanges.entries.minByOrNull { abs(it.key - safeStart) }?.value
+        else -> {
+            val text = rawText?.takeIf { it.isNotBlank() } ?: textLayout.layoutInput.text.text
+            findVerseCharacterRange(
+                chapterText = text,
+                verseStart = safeStart,
+                verseEnd = safeEnd,
+                version = version,
+            ) ?: findVerseCharacterOffset(
+                chapterText = text,
+                verseNumber = safeStart,
+                version = version,
+            )?.let { it..it }
+                ?: if (safeStart == 1) 0..0 else null
+        }
+    } ?: return null
+
+    val maxIdx = (textLayout.layoutInput.text.length - 1).coerceAtLeast(0)
+    val startIdx = verseRange.first.coerceIn(0, maxIdx)
+    val endIdx = verseRange.last.coerceIn(startIdx, maxIdx)
+    val startLine = textLayout.getLineForOffset(startIdx)
+    val endLine = textLayout.getLineForOffset(endIdx)
+    val verseMidY = (textLayout.getLineTop(startLine) + textLayout.getLineBottom(endLine)) / 2f + contentInsetPx
+    return (verseMidY - viewportHeightPx / 2f)
+        .roundToInt()
+        .coerceIn(0, maxScroll.coerceAtLeast(0))
+}
+
+internal fun computeCenteredLazyItemOffset(
+    viewportHeightPx: Int,
+    itemHeightPx: Int,
+): Int {
+    if (viewportHeightPx <= 0 || itemHeightPx <= 0) return 0
+    return -((viewportHeightPx - itemHeightPx) / 2).coerceAtLeast(0)
+}
+
+internal fun resolveTappedVerseNumber(
+    tapOffset: Offset,
+    textLayout: TextLayoutResult?,
+    verseRanges: Map<Int, IntRange>,
+): Int? {
+    if (textLayout == null || verseRanges.isEmpty() || textLayout.lineCount == 0) return null
+    val charOffset = textLayout.getOffsetForPosition(tapOffset)
+    verseRanges.entries.firstOrNull { (_, range) -> charOffset in range }?.key?.let { return it }
+    return verseRanges.entries.minByOrNull { (_, range) ->
+        when {
+            charOffset < range.first -> range.first - charOffset
+            charOffset > range.last -> charOffset - range.last
+            else -> 0
+        }
+    }?.key
 }

@@ -68,6 +68,7 @@ import data.config.CloudSessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
+import ui.parallel.isParallelWideLayout
 
 @Composable
 internal fun ChapterTopBar(
@@ -79,7 +80,9 @@ internal fun ChapterTopBar(
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val parallelFeatureEnabled = CloudSessionManager.parallelComparisonEnabled &&
             BibleState.bibleVersions.data.size >= 2
+        val isWideScreen = isParallelWideLayout(maxWidth)
         val isParallelActive = parallelFeatureEnabled && BibleState.isParallelModeActive
+        val isQuickPeekOpen = parallelFeatureEnabled && BibleState.isQuickPeekOpen
         val railMaxWidth = when {
             maxWidth < 360.dp -> if (parallelFeatureEnabled) 82.dp else 96.dp
             maxWidth < 420.dp -> if (parallelFeatureEnabled) 104.dp else 124.dp
@@ -117,8 +120,15 @@ internal fun ChapterTopBar(
                 }
                 if (parallelFeatureEnabled) {
                     TopBarParallelToggleButton(
-                        active = isParallelActive,
-                        onClick = { BibleState.setParallelEnabled(!isParallelActive) },
+                        active = isParallelActive || (!isWideScreen && isQuickPeekOpen),
+                        onClick = {
+                            when {
+                                isParallelActive -> BibleState.setParallelEnabled(false)
+                                isWideScreen -> BibleState.setParallelEnabled(true)
+                                isQuickPeekOpen -> BibleState.closeQuickPeek()
+                                else -> BibleState.openQuickPeekForCurrentChapter(source = "top_bar")
+                            }
+                        },
                     )
                 }
                 key(
