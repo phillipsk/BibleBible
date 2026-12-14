@@ -4,46 +4,112 @@ internal const val BUNDLED_BIBLE_VERSIONS_JSON =
     """
 [
   {
-    "version_id": "4",
-    "table": "t_kjv",
-    "abbreviation": "KJV",
-    "version": "King James Version",
-    "language": "english"
+    "version_id": "12",
+    "table": "t_niv",
+    "abbreviation": "NIV",
+    "version": "New International Version",
+    "language": "english",
+    "provider": "api_bible",
+    "hasAudio": true,
+    "audioNarrator": "Max McLean",
+    "isLicensed": true,
+    "aiTextAllowed": false,
+    "cachePolicy": "licensed_30d",
+    "cacheTtlDays": 14,
+    "copyright": "The Holy Bible, New International Version (NIV) Copyright 1973, 1978, 1984, 2011 by Biblica, Inc. Used by permission. All rights reserved worldwide.",
+    "attributionUrl": "https://www.Biblica.com",
+    "attributionLabel": "Biblica",
+    "requiresStarterLink": true
+  },
+  {
+    "version_id": "13",
+    "table": "t_nkjv",
+    "abbreviation": "NKJV",
+    "version": "New King James Version",
+    "language": "english",
+    "provider": "api_bible",
+    "hasAudio": false,
+    "isLicensed": true,
+    "aiTextAllowed": false,
+    "cachePolicy": "licensed_30d",
+    "cacheTtlDays": 14,
+    "copyright": "Scripture taken from the New King James Version. Copyright 1982 by Thomas Nelson. Used by permission. All rights reserved.",
+    "attributionUrl": "https://www.thomasnelsonbibles.com",
+    "attributionLabel": "Thomas Nelson",
+    "requiresStarterLink": true
   },
   {
     "version_id": "11",
     "table": "t_bsb",
     "abbreviation": "BSB",
     "version": "Berean Standard Bible",
-    "language": "english"
+    "language": "english",
+    "provider": "helloao",
+    "hasAudio": true,
+    "audioNarrator": "Barry Hays",
+    "isLicensed": false,
+    "aiTextAllowed": true,
+    "cachePolicy": "public_domain",
+    "copyright": "The Holy Bible, Berean Standard Bible, BSB. Public Domain (CC0 1.0).",
+    "attributionUrl": "https://berean.bible",
+    "attributionLabel": "Berean Bible",
+    "requiresStarterLink": false
   },
   {
-    "version_id": "6",
-    "table": "t_web",
-    "abbreviation": "WEB",
-    "version": "World English Bible",
-    "language": "english"
+    "version_id": "4",
+    "table": "t_kjv",
+    "abbreviation": "KJV",
+    "version": "King James Version",
+    "language": "english",
+    "provider": "helloao",
+    "hasAudio": false,
+    "isLicensed": false,
+    "aiTextAllowed": true,
+    "cachePolicy": "public_domain",
+    "copyright": "King James Version (1769). Public Domain.",
+    "requiresStarterLink": false
   },
   {
     "version_id": "2",
     "table": "t_bbe",
     "abbreviation": "BBE",
     "version": "Bible in Basic English",
-    "language": "english"
+    "language": "english",
+    "provider": "helloao",
+    "hasAudio": false,
+    "isLicensed": false,
+    "aiTextAllowed": true,
+    "cachePolicy": "public_domain",
+    "copyright": "Bible in Basic English. Public Domain.",
+    "requiresStarterLink": false
   },
   {
     "version_id": "8",
     "table": "t_srv",
     "abbreviation": "RV1909",
     "version": "Reina-Valera - 1909",
-    "language": "spanish"
+    "language": "spanish",
+    "provider": "helloao",
+    "hasAudio": false,
+    "isLicensed": false,
+    "aiTextAllowed": true,
+    "cachePolicy": "public_domain",
+    "copyright": "Reina-Valera 1909. Public Domain.",
+    "requiresStarterLink": false
   },
   {
     "version_id": "9",
     "table": "t_svd",
     "abbreviation": "SVD",
     "version": "Smith-Van Dyke",
-    "language": "arabic"
+    "language": "arabic",
+    "provider": "helloao",
+    "hasAudio": false,
+    "isLicensed": false,
+    "aiTextAllowed": true,
+    "cachePolicy": "public_domain",
+    "copyright": "Smith-Van Dyke Arabic Bible. Public Domain.",
+    "requiresStarterLink": false
   }
 ]
 """

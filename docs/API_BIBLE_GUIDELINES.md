@@ -1,0 +1,30 @@
+# API.Bible Engineering & Compliance Guidelines
+
+Technical guardrails for integrating licensed Bible translations into BibleBible via the Cloud Run Backend-for-Frontend (BFF) gateway.
+
+## 1. Zero-Secret BFF Architecture
+- **No Client API Keys:** `API_BIBLE_KEY` and `API_BIBLE_BASE_URL` live exclusively in Google Cloud Secret Manager and Cloud Run environment variables (plus git-ignored `backend/.env` for local development). Never embed external publisher API keys in `composeApp/`, `androidApp/`, `iosApp/`, `desktopApp/`, or `BuildKonfig`.
+- **Session Handshake:** Mobile and desktop clients obtain a short-lived HMAC-SHA256 `sessionToken` via `GET /v1/config` or `POST /v1/auth/token`, and request Scripture only through the first-party Cloud Run gateway (`biblebible-api`), which proxies upstream requests to `https://rest.api.bible`.
+
+## 2. Mandatory Acceptable-Use & Licensing Guardrails
+1. **Strictly Non-Commercial Posture (Starter Plan):** While operating under the API.Bible Starter / Strictly Non-Commercial agreement, BibleBible must remain 100% free of advertisements, in-app purchases, paid subscriptions, paywalls, or revenue-generating features.
+2. **Content Integrity & Format Lock:**
+   - Never alter, rewrite, or paraphrase Scripture text returned by API.Bible.
+   - Do not convert licensed text into audio (no cloud or cached TTS narration for copyrighted translations) and do not transcribe audio into text.
+   - Preserve footnotes (`include-notes=true` on upstream fetches where required by publisher metadata) so users can inspect translator/textual notes.
+3. **30-Day Cache Refresh & Bounded Caching:**
+   - Licensed chapters cached for performance must be refreshed at least every **30 days** (target 14-day soft refresh, 30-day hard purge via `expires_at` in SQLite).
+   - Keep client storage of licensed translations bounded and protected (no unrestricted full-Bible offline dumps for restricted versions), and support fast remote purge/disablement via `/v1/config`.
+4. **AI & Machine Learning Restrictions:**
+   - Never use licensed Scripture text to train, fine-tune, or personalize AI/LLM outputs.
+   - `geminiGateway.js` sends only `{ book, chapter, version }` (never Scripture text), and `OnDeviceAiAssistant.generateGroundedReflection` must use only public-domain text or canonical reference metadata when a copyrighted translation is active.
+5. **Attribution, Hyperlinks & Branding:**
+   - Display the exact publisher copyright/trademark notice from API metadata on chapter views and in Settings/About.
+   - On the Starter Plan, include a visible citation and clickable hyperlink to `https://api.bible` inside the application UI, plus any required publisher link.
+   - Do not use publisher, American Bible Society, or API.Bible logos without prior written consent.
+6. **Ministry Consistency:** Present all Scripture in accordance with Christian moral integrity and the Statement of Orthodoxy agreed during API.Bible onboarding.
+
+## 3. Official Reference Links
+- [API.Bible Reference](https://api.bible/api-reference#description/introduction)
+- [API.Bible Getting Started](https://api.bible/getting-started)
+- [API.Bible Official SDKs](https://github.com/americanbible/api-bible-sdks)

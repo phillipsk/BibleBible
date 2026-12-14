@@ -169,4 +169,37 @@ class BibleStateTest {
         }
     }
 
+    @Test
+    fun updateBibleVersionsNormalizesRetiredWebVersionToKjv() {
+        BibleState.updateBibleVersions(
+            BibleVersions(
+                listOf(
+                    BibleVersion(abbreviation = "KJV", version = "King James Version"),
+                    BibleVersion(abbreviation = "WEB", version = "World English Bible"),
+                )
+            )
+        )
+        BibleState.updateSelectedVersion("WEB")
+        assertEquals("WEB", BibleState.selectedVersion)
+
+        BibleState.updateBibleVersions(
+            BibleVersions(
+                listOf(
+                    BibleVersion(abbreviation = "NIV", version = "New International Version", isLicensed = true, aiTextAllowed = false, hasAudio = true),
+                    BibleVersion(abbreviation = "NKJV", version = "New King James Version", isLicensed = true, aiTextAllowed = false),
+                    BibleVersion(abbreviation = "BSB", version = "Berean Standard Bible", hasAudio = true),
+                    BibleVersion(abbreviation = "KJV", version = "King James Version"),
+                )
+            )
+        )
+        assertEquals("KJV", BibleState.selectedVersion)
+    }
+
+    @Test
+    fun isActiveVersionAiTextAllowedRespectsLicenseMetadata() {
+        assertFalse(BibleState.isActiveVersionAiTextAllowed("NIV"))
+        assertFalse(BibleState.isActiveVersionAiTextAllowed("NKJV"))
+        assertTrue(BibleState.isActiveVersionAiTextAllowed("BSB"))
+        assertTrue(BibleState.isActiveVersionAiTextAllowed("KJV"))
+    }
 }
