@@ -16,8 +16,9 @@ Technical guardrails for integrating licensed Bible translations into BibleBible
    - Licensed chapters cached for performance must be refreshed at least every **30 days** (target 14-day soft refresh, 30-day hard purge via `expires_at` in SQLite).
    - Keep client storage of licensed translations bounded and protected (no unrestricted full-Bible offline dumps for restricted versions), and support fast remote purge/disablement via `/v1/config`.
 4. **AI & Machine Learning Restrictions:**
-   - Never use licensed Scripture text to train, fine-tune, or personalize AI/LLM outputs.
-   - `geminiGateway.js` sends only `{ book, chapter, version }` (never Scripture text), and `OnDeviceAiAssistant.generateGroundedReflection` must use only public-domain text or canonical reference metadata when a copyrighted translation is active.
+   - Never use licensed Scripture text to train, fine-tune, or build derivative translations or standalone AI models.
+   - **NIV (Biblica Content License v2.0, effective December 17, 2026):** Within [Biblica's Publisher AI Policy](https://www.biblica.com/publisher-ai-policy/) and [API.Bible Terms of Use](https://api.bible/terms-and-conditions#terms_of_service), `aiTextAllowed: true` permits non-commercial, non-training chapter study grounding in `geminiGateway.js` (controlled by `GEMINI_VERSE_GROUNDING_ENABLED`, requiring a paid non-training Gemini API tier) and on-device reflections in `OnDeviceAiAssistant.generateGroundedReflection`, with explicit AI study aid disclosure, Biblica copyright attribution, and strict prohibitions on divine/pastoral impersonation, large verbatim text dumps, and voice cloning or audio transcription.
+   - **NKJV, NLT, and ESV:** Remain `aiTextAllowed: false`. `geminiGateway.js` sends only canonical `{ book, chapter }` metadata (never Scripture text or version code), and `OnDeviceAiAssistant.generateGroundedReflection` skips copyrighted passage grounding.
 5. **Attribution, Hyperlinks & Branding:**
    - Display the exact publisher copyright/trademark notice from API metadata on chapter views and in Settings/About.
    - On the Starter Plan, include a visible citation and clickable hyperlink to `https://api.bible` inside the application UI, plus any required publisher link.

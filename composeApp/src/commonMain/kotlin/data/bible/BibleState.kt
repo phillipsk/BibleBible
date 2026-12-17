@@ -478,7 +478,7 @@ internal object BibleState {
     fun isActiveVersionAiTextAllowed(versionAbbr: String = selectedVersion): Boolean {
         val meta = versionMetadata(versionAbbr)
         if (meta != null) return meta.aiTextAllowed
-        return versionAbbr.trim().uppercase() !in setOf("NIV", "NKJV", "NLT", "ESV")
+        return versionAbbr.trim().uppercase() !in setOf("NKJV", "NLT", "ESV")
     }
 
     internal var parallelPrefsBackingOverrideForTesting: ShortsPrefsBacking? = null

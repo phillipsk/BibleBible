@@ -43,7 +43,7 @@ class CloudConfigRepositoryTest {
         val kjv = versions.first { it.abbreviation == "KJV" }
         assertEquals("NIV", niv.uiAbbreviation)
         assertTrue(niv.hasAudio)
-        assertFalse(niv.aiTextAllowed)
+        assertTrue(niv.aiTextAllowed)
         assertTrue(niv.requiresStarterLink)
         assertEquals("NKJV", nkjv.uiAbbreviation)
         assertFalse(nkjv.hasAudio)
