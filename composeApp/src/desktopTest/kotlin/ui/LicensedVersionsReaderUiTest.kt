@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import data.GeminiModel
 import data.bible.BibleBooksResponse
 import data.bible.BibleChapter
 import data.bible.BibleChapterUIState
@@ -20,8 +21,13 @@ import data.bible.BibleVersions
 import data.bible.BookData
 import data.bible.Chapter
 import data.bible.ChapterAudioResponse
+import data.bible.ChapterCount
 import data.bible.json.BUNDLED_BIBLE_BOOKS_JSON
 import data.bible.json.BUNDLED_BIBLE_VERSIONS_JSON
+import data.gemini.CandidateDto
+import data.gemini.ContentDto
+import data.gemini.GeminiResponseDto
+import data.gemini.PartDto
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +47,7 @@ class LicensedVersionsReaderUiTest {
 
     @AfterTest
     fun resetState() {
+        GeminiModel.cancelPendingSummary(preserveShowSummary = false)
         BibleState.updateBooks(originalBooks)
         BibleState.updateBibleVersions(originalVersions)
         BibleState.updateSelectedVersion(originalSelectedVersion)
@@ -186,5 +193,59 @@ class LicensedVersionsReaderUiTest {
             assertEquals("https://audio.example/jhn_003.mp3", stubPlayer.lastPlayedUrl)
             assertEquals(ChapterAudioStatus.PLAYING, stubPlayer.state.value.status)
         }
+    }
+
+    @Test
+    fun geminiSummaryShowsNivVersionAndBiblicaAttributionWhileKeepingNkjvMetadataOnly() = runComposeUiTest {
+        val versions = Json.decodeFromString<List<BibleVersion>>(BUNDLED_BIBLE_VERSIONS_JSON)
+        BibleState.updateBibleVersions(BibleVersions(versions))
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        val johnBook = books.data!!.first { it.bookId == "JHN" }
+        BibleState.updateSelectedBook(johnBook)
+        BibleState.updateBibleChapter(
+            listOf(BibleChapter(id = "43003016", b = "43", c = "3", v = "16", t = "For God so loved the world.")),
+            chapterCount = ChapterCount(chapterCount = 21),
+            version = "NIV",
+        )
+        BibleState.updateSelectedVersion("NIV")
+        GeminiModel.showSummary = true
+        GeminiModel.updateGeminiData(
+            GeminiResponseDto(
+                candidates = listOf(
+                    CandidateDto(
+                        content = ContentDto(
+                            parts = listOf(PartDto(text = "## New Birth\nGod's love brings eternal life.")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        setContent {
+            BibleBibleTheme {
+                Box(modifier = Modifier.size(412.dp, 720.dp)) {
+                    GeminiSummary(scrollState = rememberScrollState(), selectedFontSize = 20f)
+                }
+            }
+        }
+
+        val nivCopyright = versions.first { it.abbreviation == "NIV" }.copyright!!
+        onNodeWithText("AI Chapter Summary").assertIsDisplayed()
+        onNodeWithText("John 3 · NIV").assertIsDisplayed()
+        onNodeWithTag("ai_summary_attribution_footer").assertIsDisplayed()
+        onNodeWithText("AI-generated study aid. Verify against Scripture.").assertIsDisplayed()
+        onNodeWithText(nivCopyright).assertIsDisplayed()
+
+        runOnIdle {
+            BibleState.updateSelectedVersion("NKJV")
+        }
+        waitForIdle()
+
+        val nkjvCopyright = versions.first { it.abbreviation == "NKJV" }.copyright!!
+        onNodeWithText("John 3").assertIsDisplayed()
+        onNodeWithText("John 3 · NKJV").assertDoesNotExist()
+        onNodeWithText("AI-generated study aid. Verify against Scripture.").assertIsDisplayed()
+        onNodeWithText(nkjvCopyright).assertDoesNotExist()
     }
 }

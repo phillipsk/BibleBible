@@ -4,7 +4,7 @@ Permanent coding rules, verification commands, and workflow conventions for cont
 
 ## 1. Persistent Context Workflow
 Before starting development on any new task or conversation:
-1. Review `AGENTS.md`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/HANDOFF.md`, `docs/mobile-test-release.md`, and (for store assets, icons, previews, or Release 4.0 branding) `docs/STORE_ASSET_RUBRIC_4_0.md`.
+1. Review `AGENTS.md`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/API_BIBLE_GUIDELINES.md`, `docs/COMPLIANCE_LEDGER.md`, `docs/HANDOFF.md`, `docs/mobile-test-release.md`, and (for store assets, icons, previews, or Release 4.0 branding) `docs/STORE_ASSET_RUBRIC_4_0.md`.
 2. Verify that documented branch state, module boundaries, and file paths match the current codebase.
 3. Read relevant records in `docs/adr/` before proposing architectural changes.
 
@@ -29,7 +29,7 @@ When completing a significant milestone or preparing to switch conversations:
 ## 3. Security & Repository Boundaries
 - **Zero Client Secrets**: Never embed or commit API keys, tokens, keystores, or `local.properties` values into Git or client `BuildKonfig`. Run `python3 tools/verify_no_client_secrets.py` before pushing.
 - **Backend Separation**: `backend/` is intentionally listed in `.gitignore` of this public mobile repository and maintained in a separate private backend repository. Do not remove `backend/` from `.gitignore` or commit cloud credentials here. When working on backend video generation or social publishing inside `backend/`, also follow `backend/AGENTS.md` and `backend/context/BIBLEBIBLE_VIDEO_AND_SOCIAL_PLAYBOOK.md` so finalized safe-zone, privacy, and zero-loop guardrails stay enforced.
-- **Bible Content & Licensing**: The first-party Bible API and Biblical Shorts catalog use public-domain translations (`KJV`, `BSB`, `WEB`, `BBE`, `RV1909`, `SVD`) and original devotional summaries/lessons. Any licensed translations served via API.Bible must follow [docs/API_BIBLE_GUIDELINES.md](docs/API_BIBLE_GUIDELINES.md) (Zero-Secret BFF proxy, 30-day max cache refresh, no text modification, no TTS conversion or AI grounding/training on copyrighted text, mandatory copyright/citation links, and strictly non-commercial Starter posture).
+- **Bible Content & Licensing**: The first-party Bible API and Biblical Shorts catalog use public-domain translations (`KJV`, `BSB`, `WEB`, `BBE`, `RV1909`, `SVD`) and original devotional summaries/lessons. Any licensed translations served via API.Bible must follow [docs/API_BIBLE_GUIDELINES.md](docs/API_BIBLE_GUIDELINES.md) and [docs/COMPLIANCE_LEDGER.md](docs/COMPLIANCE_LEDGER.md) (Zero-Secret BFF proxy, 30-day max cache refresh, no text modification, no TTS conversion or AI training on copyrighted text, paid non-training Gemini API tier for `NIV` AI study grounding strictly within Biblica Content License v2.0 and Publisher AI Policy with explicit AI disclosure, `NKJV`/`NLT` metadata-only for AI, mandatory copyright/citation links, and strictly non-commercial Starter posture).
 
 ## 4. Verification & Release Workflow
 - **KMP Desktop & Android Host Unit Tests**:

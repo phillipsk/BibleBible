@@ -1,6 +1,6 @@
 # Privacy Policy for BibleBible
 
-**Last updated: December 11, 2026**
+**Last updated: December 17, 2026**
 
 Thank you for choosing **BibleBible** ("we", "us", or "our"). We are committed to protecting your privacy and providing a focused, distraction-free scripture study experience across iOS, Android, Desktop, and our web surface at https://mybiblebible.com. This Privacy Policy explains what information BibleBible processes, why it is processed, how long it is retained, and the controls available to you.
 
@@ -55,7 +55,7 @@ To protect Scripture licensing limits and AI endpoints from automated scraping o
 ## 7. Scripture Delivery, Search & Artificial Intelligence
 
 - **Zero-Secret First-Party Gateway:** Both public-domain editions (KJV, Berean Standard Bible, BBE, WEB, RV1909, SVD) and licensed editions served via API.Bible (such as NIV, NKJV, and NLT when enabled) flow exclusively through our Cloud Run gateway. Your device never connects directly to third-party Scripture providers or shares your IP address or device ID with them. Non-identifying API.Bible FUMS usage tokens may accompany licensed responses for publisher compliance reporting.
-- **Metadata-Only AI Chapter Summaries:** Requests to `/v1/gemini/summary` send only canonical Scripture reference metadata (book, chapter, and public-domain translation code; licensed versions pass canonical book and chapter only). Prompts never include user personal identity, reading history, or copyrighted Scripture text, and copyrighted text is never used to train or fine-tune AI models.
+- **AI Chapter Summaries & Passage Grounding:** Requests to `/v1/gemini/summary` never include user personal identity or reading history. Cloud Gemini inference operates exclusively under Google Cloud's paid, non-training API tier (**Paid Services**), where prompts, system instructions, and responses are processed solely to generate the requested output and are never used to train or improve Google AI models. For public-domain translations and licensed translations whose publisher policy expressly permits AI study grounding (such as NIV under Biblica Content License Version 2.0 and Biblica's Publisher AI Policy), BibleBible may ground chapter study summaries and on-device reflections in the active chapter text strictly for non-commercial study inference, never for AI model training or fine-tuning. Other copyrighted translations (such as NKJV and NLT) remain strictly metadata-only (canonical book and chapter only).
 - **Smart Search:** BibleBible performs local and on-device search matching first. If optional cloud topic fallback (`/v1/search`) is invoked, only the trimmed search query (maximum 140 characters, with zero personal identity metadata) is sent to Google Gemini to map curated devotional topics.
 - **AI-Assisted Devotional Media:** Biblical Words videos and In-House Words study notes may use AI-assisted visuals, voice narration, or editorial summarization alongside public-domain Scripture. All AI-generated summaries, recaps, and media are informational study tools only.
 
@@ -80,7 +80,7 @@ BibleBible operates official automated publishing solely for BibleBible's own br
 
 ## 11. Information Sharing, Retention & Your Deletion Rights
 
-We never sell, rent, or trade your personal information. Data is shared only with essential infrastructure processors acting under strict security controls: Google Cloud Platform (Cloud Run, Firestore, Cloud Storage, Cloud Logging, Gemini, and Cloud Text-to-Speech), Firebase Authentication and Firebase Cloud Messaging, Apple (APNs, App Attest, Sign in with Apple), Google (Play Integrity, Sign in with Google), and API.Bible (via server-side proxy without user identifiers).
+We never sell, rent, or trade your personal information. Data is shared only with essential infrastructure processors acting under strict security controls: Google Cloud Platform (Cloud Run, Firestore, Cloud Storage, Cloud Logging, paid non-training Gemini API, and Cloud Text-to-Speech), Firebase Authentication and Firebase Cloud Messaging, Apple (APNs, App Attest, Sign in with Apple), Google (Play Integrity, Sign in with Google), and API.Bible (via server-side proxy without user identifiers).
 
 - **Immediate In-App Account Deletion:** If you created an optional account, you can permanently delete it inside the app via **Account -> Delete Account** (calling `DELETE /v1/me`). This immediately deletes your Firestore `users/{uid}` profile and all cloud sync records, and removes your Firebase Authentication user record.
 - **Web & Email Deletion Requests:** You may also request account, push registration, or analytics identifier deletion without opening the app by emailing inquiries@kevinphillips.email from your account email address or providing your app-scoped device identifier. Verified deletion requests are processed within 7 days. Full instructions are published at https://mybiblebible.com/legal/contact.

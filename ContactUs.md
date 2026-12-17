@@ -1,6 +1,6 @@
 # BibleBible Support, Contact & Data Deletion
 
-**Last updated: December 11, 2026**
+**Last updated: December 17, 2026**
 
 Welcome to **BibleBible Support**. Find answers to common questions, get help across iOS, Android, and Desktop, or submit a privacy or account deletion request below.
 
