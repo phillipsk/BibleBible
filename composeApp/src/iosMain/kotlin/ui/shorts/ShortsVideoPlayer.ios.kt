@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import data.shorts.BiblicalShortDto
+import data.shorts.ShortsPlaybackLogic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive as coroutineIsActive
 import platform.AVFAudio.AVAudioSession
@@ -54,21 +55,27 @@ internal actual fun ShortsVideoPlayer(
     elapsedSeconds: Int,
     seekTargetSeconds: Int,
     seekRequestId: Int,
+    onPositionSecondsChanged: (Int) -> Unit,
+    onPlaybackError: () -> Unit,
     onLoopCompleted: () -> Unit,
     modifier: Modifier,
 ) {
     val streamUrl = shortItem.videoUrl.trim()
     val nsUrl = remember(streamUrl) {
-        if (streamUrl.startsWith("http://") || streamUrl.startsWith("https://")) {
+        if (shortItem.hasValidVideoStream()) {
             NSURL.URLWithString(streamUrl)
         } else {
             null
         }
     }
     var videoReady by remember(shortItem.id, nsUrl) { mutableStateOf(false) }
+    val latestOnPositionSecondsChanged by rememberUpdatedState(onPositionSecondsChanged)
+    val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
     val latestOnLoopCompleted by rememberUpdatedState(onLoopCompleted)
     val latestIsActive by rememberUpdatedState(isActive)
     val latestIsPaused by rememberUpdatedState(isPaused)
+    val cutoffSec = shortItem.inAppCutoffSeconds()
+    val maxDurationSeconds = shortItem.effectiveInAppDurationSeconds()
 
     Box(
         modifier = modifier
@@ -159,18 +166,37 @@ internal actual fun ShortsVideoPlayer(
                 }
             }
 
-            LaunchedEffect(isActive, isPaused, shortItem.id) {
-                val cutoffSec = shortItem.inAppCutoffSeconds() ?: return@LaunchedEffect
-                if (!isActive || isPaused || cutoffSec <= 0.0) return@LaunchedEffect
+            LaunchedEffect(isActive, isPaused, videoReady, shortItem.id, streamUrl, cutoffSec, maxDurationSeconds) {
+                if (!isActive || isPaused || !videoReady) return@LaunchedEffect
+                var lastReportedSec = -1
+                var awaitingLoopReset = false
                 while (coroutineIsActive) {
                     val posSec = CMTimeGetSeconds(player.currentTime())
-                    if (!posSec.isNaN() && posSec >= cutoffSec) {
-                        player.seekToTime(CMTimeMake(value = 0L, timescale = 1))
-                        if (latestIsActive && !latestIsPaused) {
-                            player.play()
-                            latestOnLoopCompleted()
+                    if (!posSec.isNaN() && posSec >= 0.0) {
+                        if (cutoffSec != null && cutoffSec > 0.0) {
+                            if (awaitingLoopReset && posSec < (cutoffSec - 0.5).coerceAtLeast(0.0)) {
+                                awaitingLoopReset = false
+                            }
+                            if (!awaitingLoopReset && posSec >= cutoffSec) {
+                                awaitingLoopReset = true
+                                player.seekToTime(CMTimeMake(value = 0L, timescale = 1))
+                                lastReportedSec = 0
+                                latestOnPositionSecondsChanged(0)
+                                if (latestIsActive && !latestIsPaused) {
+                                    player.play()
+                                    latestOnLoopCompleted()
+                                }
+                                delay(400L)
+                                continue
+                            }
                         }
-                        delay(400L)
+                        if (!awaitingLoopReset) {
+                            val sec = ShortsPlaybackLogic.clampPositionSeconds((posSec * 1000.0).toLong(), maxDurationSeconds)
+                            if (sec != lastReportedSec) {
+                                lastReportedSec = sec
+                                latestOnPositionSecondsChanged(sec)
+                            }
+                        }
                     }
                     delay(120L)
                 }
@@ -183,6 +209,7 @@ internal actual fun ShortsVideoPlayer(
                     queue = NSOperationQueue.mainQueue,
                 ) { _ ->
                     player.seekToTime(CMTimeMake(value = 0L, timescale = 1))
+                    latestOnPositionSecondsChanged(0)
                     if (latestIsActive && !latestIsPaused) {
                         player.play()
                         latestOnLoopCompleted()
@@ -193,6 +220,10 @@ internal actual fun ShortsVideoPlayer(
                     player.pause()
                     videoReady = false
                 }
+            }
+        } else if (nsUrl == null && isActive && shortItem.hasValidVideoStream()) {
+            LaunchedEffect(shortItem.id, streamUrl) {
+                latestOnPlaybackError()
             }
         }
 

@@ -123,6 +123,59 @@ class ShortsPlaybackLogicTest {
     }
 
     @Test
+    fun fallbackTimerRunsOnlyWhenNativePlayerClockIsUnavailable() {
+        assertFalse(
+            ShortsPlaybackLogic.shouldRunFallbackTimer(
+                enablePlaybackTimer = true,
+                hasActiveShort = true,
+                isPaused = false,
+                isAppInForeground = true,
+                showTutorialOverlay = false,
+                hasNativePlayerClock = true,
+            )
+        )
+        assertTrue(
+            ShortsPlaybackLogic.shouldRunFallbackTimer(
+                enablePlaybackTimer = true,
+                hasActiveShort = true,
+                isPaused = false,
+                isAppInForeground = true,
+                showTutorialOverlay = false,
+                hasNativePlayerClock = false,
+            )
+        )
+        assertFalse(
+            ShortsPlaybackLogic.shouldRunFallbackTimer(
+                enablePlaybackTimer = true,
+                hasActiveShort = true,
+                isPaused = true,
+                isAppInForeground = true,
+                showTutorialOverlay = false,
+                hasNativePlayerClock = false,
+            )
+        )
+        assertFalse(
+            ShortsPlaybackLogic.shouldRunFallbackTimer(
+                enablePlaybackTimer = true,
+                hasActiveShort = true,
+                isPaused = false,
+                isAppInForeground = false,
+                showTutorialOverlay = false,
+                hasNativePlayerClock = false,
+            )
+        )
+    }
+
+    @Test
+    fun clampPositionSecondsHandlesNegativeFractionalAndOverRangeValues() {
+        assertEquals(0, ShortsPlaybackLogic.clampPositionSeconds(-500L, 21))
+        assertEquals(0, ShortsPlaybackLogic.clampPositionSeconds(999L, 21))
+        assertEquals(20, ShortsPlaybackLogic.clampPositionSeconds(20_970L, 21))
+        assertEquals(21, ShortsPlaybackLogic.clampPositionSeconds(24_000L, 21))
+        assertEquals(0, ShortsPlaybackLogic.clampPositionSeconds(5_000L, 0))
+    }
+
+    @Test
     fun prioritizedDeckShowsLeastWatchedRepeatsAndPreservesLifetimeEngagementAcrossCycleReset() = runTest {
         AnalyticsTracker.remoteDispatchEnabled = false
         AnalyticsTracker.resetForTesting()
