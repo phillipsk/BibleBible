@@ -40,3 +40,8 @@ request.json
 backend/
 .env
 .env.*
+
+# Local generated desktop DB, Gradle daemon props, and workspace dump
+desktopApp/BibleBibleDB.db
+gradle/gradle-daemon-jvm.properties
+project_structure.txt
