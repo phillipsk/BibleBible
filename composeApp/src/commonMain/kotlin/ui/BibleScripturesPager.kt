@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,14 +16,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,12 +54,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -154,7 +163,7 @@ internal fun BibleScripturesPager(
     }
     val tutorialEnabled = CloudSessionManager.featureFlags.readerTutorialEnabled
     val reminderDays = CloudSessionManager.featureFlags.readerTutorialReminderDays
-    var tutorialDismissed by remember { mutableStateOf(false) }
+    var tutorialDismissed by rememberSaveable { mutableStateOf(false) }
     val tutorialEligible = remember(initialShowGestureTutorial, tutorialEnabled, reminderDays) {
         initialShowGestureTutorial ?: ReaderTutorialPrefs.shouldShow(
             enabled = tutorialEnabled,
@@ -354,7 +363,8 @@ internal fun BibleScripturesPager(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .background(MaterialTheme.colors.surface),
+                        .background(MaterialTheme.colors.surface)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 ) {
                     val viewportPx = with(density) { maxWidth.toPx() }
                     val itemWidthPx = with(density) { 42.dp.toPx() }
@@ -753,6 +763,7 @@ internal fun BibleScripturesPager(
                     exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
@@ -772,6 +783,7 @@ internal fun BibleScripturesPager(
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 )
             }
@@ -953,17 +965,20 @@ private fun ReaderGestureTutorialCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xF015243A),
-        border = BorderStroke(1.dp, Color(0x66FBD38D)),
+        color = Color(0xFF15243A),
+        border = BorderStroke(1.dp, Color(0x80FBD38D)),
         elevation = 8.dp,
         modifier = modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectTapGestures { }
+            }
             .testTag("reader_gesture_tutorial_card"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -979,19 +994,19 @@ private fun ReaderGestureTutorialCard(
                 Button(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         backgroundColor = Color(0xFFFBD38D),
                         contentColor = Color(0xFF0F172A),
                     ),
                     modifier = Modifier
-                        .height(30.dp)
+                        .heightIn(min = 40.dp)
                         .testTag("reader_tutorial_dismiss_btn"),
                 ) {
                     Text(
                         text = "Got it",
                         color = Color(0xFF0F172A),
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }

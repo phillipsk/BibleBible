@@ -1192,7 +1192,7 @@ private fun MasonryTopicCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (isTall || card.size == "wide") {
+                if (card.excerpt.isNotBlank()) {
                     Text(
                         text = card.excerpt,
                         color = Color(0xFFE2E8F0),

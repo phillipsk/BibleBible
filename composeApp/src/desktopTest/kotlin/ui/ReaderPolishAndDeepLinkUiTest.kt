@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -441,7 +442,9 @@ class ReaderPolishAndDeepLinkUiTest {
         onNodeWithText("Pinch to zoom").assertIsDisplayed()
         onNodeWithText("Double-tap text").assertIsDisplayed()
 
-        onNodeWithTag("reader_tutorial_dismiss_btn").performClick()
+        onNodeWithTag("reader_tutorial_dismiss_btn")
+            .assertHeightIsAtLeast(40.dp)
+            .performClick()
         mainClock.advanceTimeBy(300)
         waitForIdle()
 

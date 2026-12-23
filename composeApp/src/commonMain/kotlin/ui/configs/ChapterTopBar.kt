@@ -86,7 +86,8 @@ internal fun ChapterTopBar(
         val railMaxWidth = when {
             maxWidth < 360.dp -> if (parallelFeatureEnabled) 82.dp else 96.dp
             maxWidth < 420.dp -> if (parallelFeatureEnabled) 104.dp else 124.dp
-            else -> 168.dp
+            maxWidth < 600.dp -> 200.dp
+            else -> 280.dp
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -410,8 +411,8 @@ internal fun TopBarVersionRail(
                 drawRect(
                     brush = Brush.horizontalGradient(
                         0.0f to Color.Transparent,
-                        0.08f to Color.Black,
-                        0.92f to Color.Black,
+                        0.04f to Color.Black,
+                        0.96f to Color.Black,
                         1.0f to Color.Transparent,
                     ),
                     blendMode = BlendMode.DstIn,

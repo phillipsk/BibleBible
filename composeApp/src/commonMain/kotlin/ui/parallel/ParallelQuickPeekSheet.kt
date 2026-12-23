@@ -31,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -268,6 +271,19 @@ internal fun ParallelQuickPeekSheet(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            if (sheetScrollState.value > 0) {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(QuickPeekSheetBg, Color.Transparent),
+                                        startY = 0f,
+                                        endY = 20.dp.toPx(),
+                                    ),
+                                    size = Size(size.width, 20.dp.toPx()),
+                                )
+                            }
+                        }
                         .verticalScroll(sheetScrollState)
                         .testTag("quick_peek_cards_list"),
                 ) {

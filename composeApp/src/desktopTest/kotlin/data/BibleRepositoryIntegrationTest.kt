@@ -32,7 +32,7 @@ class BibleRepositoryIntegrationTest {
         clearCache()
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val original = BibleState.bibleBooks
-        val paths = mutableListOf<String>()
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = createHttpClient(AppHttpClientConfig(baseUrl = "biblebible-api.example.run.app"),
             engine = MockEngine { request ->
                 paths += request.url.encodedPath
@@ -50,7 +50,7 @@ class BibleRepositoryIntegrationTest {
             val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
             BibleState.updateBooks(books)
             fetchBibleChapter(books.data!!.first(), version = "BSB", updateReadingHistory = false, client = client)
-            assertEquals(2, paths.size)
+            assertEquals(2, paths.size, "Expected /GetChapter and /GetChapterCount, got: $paths")
             assertEquals(setOf("/GetChapter", "/GetChapterCount"), paths.toSet())
             assertEquals("[1] In the beginning God created the heavens and the earth.", BibleState.bibleChapter?.text)
             assertEquals(50, BibleState.bibleChapter?.chapterList?.size)
