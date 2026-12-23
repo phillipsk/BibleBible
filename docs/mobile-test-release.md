@@ -112,3 +112,18 @@ against [docs/STORE_ASSET_RUBRIC_4_0.md](STORE_ASSET_RUBRIC_4_0.md).
   and `HomeTitle.kt`, store listings, social profiles/web pages, short-form
   video watermarks/end cards, and visual QA review) before shipping a new brand
   icon.
+
+## Release Branch Hold Policy (`release/* -> main`)
+
+- **Feature PRs (`feature/<release>-* -> release/<x.y>`):** Merge feature and
+  bugfix PRs into their active target release branch (`release/3.2`,
+  `release/3.3`, etc.) as work is verified.
+- **Release PRs (`release/<x.y> -> main`):** Keep `release/<x.y> -> main` PRs
+  **OPEN as Draft / HELD** until that release is approved and shipped to
+  production stores (Google Play and App Store Connect). Never merge
+  `release/* -> main` during a general PR cleanup unless the release is
+  explicitly confirmed live.
+- **Main Branch Protection:** `main` is protected by a GitHub Ruleset that
+  blocks direct pushes, force-pushes, and branch deletion, requires a Pull
+  Request with approval, and requires `desktop-and-android` and `ios-simulator`
+  CI checks (`build.yml`).
