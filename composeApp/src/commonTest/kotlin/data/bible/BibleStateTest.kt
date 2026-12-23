@@ -185,7 +185,7 @@ class BibleStateTest {
         BibleState.updateBibleVersions(
             BibleVersions(
                 listOf(
-                    BibleVersion(abbreviation = "NIV", version = "New International Version", isLicensed = true, aiTextAllowed = false, hasAudio = true),
+                    BibleVersion(abbreviation = "NIV", version = "New International Version", isLicensed = true, aiTextAllowed = true, hasAudio = true),
                     BibleVersion(abbreviation = "NKJV", version = "New King James Version", isLicensed = true, aiTextAllowed = false),
                     BibleVersion(abbreviation = "BSB", version = "Berean Standard Bible", hasAudio = true),
                     BibleVersion(abbreviation = "KJV", version = "King James Version"),
@@ -197,7 +197,7 @@ class BibleStateTest {
 
     @Test
     fun isActiveVersionAiTextAllowedRespectsLicenseMetadata() {
-        assertFalse(BibleState.isActiveVersionAiTextAllowed("NIV"))
+        assertTrue(BibleState.isActiveVersionAiTextAllowed("NIV"))
         assertFalse(BibleState.isActiveVersionAiTextAllowed("NKJV"))
         assertTrue(BibleState.isActiveVersionAiTextAllowed("BSB"))
         assertTrue(BibleState.isActiveVersionAiTextAllowed("KJV"))

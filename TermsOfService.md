@@ -1,6 +1,6 @@
 # Terms of Service for BibleBible
 
-**Last updated: December 11, 2026**
+**Last updated: December 17, 2026**
 
 Welcome to **BibleBible**. These Terms of Service ("Terms") govern your access to and use of the BibleBible mobile applications (iOS and Android), desktop application, and web services hosted at https://mybiblebible.com (collectively, the "Service"). By downloading, accessing, or using BibleBible, you agree to these Terms.
 
@@ -20,16 +20,16 @@ Core reading, audio playback, Biblical Shorts, reading plans, and AI chapter sum
 
 BibleBible provides both public-domain Scripture translations (including King James Version, Berean Standard Bible under CC0 1.0, Bible in Basic English, World English Bible, Reina-Valera 1909, and Smith-Van Dyke Arabic) and copyrighted translations licensed via [API.Bible](https://api.bible):
 
-- **New International Version (NIV):** Copyright 1973, 1978, 1984, 2011 by [Biblica, Inc.](https://www.Biblica.com) Used by permission. All rights reserved worldwide.
+- **New International Version (NIV):** Copyright 1973, 1978, 1984, 2011 by [Biblica, Inc.](https://www.Biblica.com) Used by permission. All rights reserved worldwide. NIV AI study features operate within Biblica Content License Version 2.0 and [Biblica's Publisher AI Policy](https://www.biblica.com/publisher-ai-policy/).
 - **New King James Version (NKJV):** Copyright 1982 by [Thomas Nelson](https://www.thomasnelsonbibles.com). Used by permission. All rights reserved.
 - **New Living Translation (NLT, when enabled):** Copyright 1996, 2004, 2015 by [Tyndale House Foundation](https://www.tyndale.com). Used by permission. All rights reserved.
-- **Licensed Text Restrictions:** You agree not to alter, redistribute, scrape, bulk-export, record unauthorized audio/text-to-speech of, or feed copyrighted Bible translations into machine learning or AI training pipelines. Local offline caches for licensed editions refresh automatically and expire after at most 30 days.
+- **Licensed Text Restrictions:** You agree not to alter, redistribute, scrape, bulk-export, record unauthorized audio/text-to-speech of, or feed copyrighted Bible translations into machine learning or AI training pipelines. Where publisher terms expressly permit AI study grounding (such as NIV under Biblica Content License Version 2.0 and Biblica's Publisher AI Policy), BibleBible routes cloud inference strictly through a paid, non-training Google Cloud Gemini tier with zero model training, zero fine-tuning, and zero derivative translation creation. Local offline caches for licensed editions refresh automatically and expire after at most 30 days.
 
 ## 5. AI Summaries, Search & AI-Assisted Devotional Media
 
 BibleBible uses artificial intelligence tools (including Google Gemini and on-device models where supported) to generate Bible chapter study summaries, topic search suggestions, sermon recaps, and AI-assisted visuals or voice narration in Biblical Words and In-House Words.
 
-- **Informational Study Aid Only:** AI-generated summaries, recaps, and visuals are supplemental study tools and may occasionally contain errors or omissions. Always verify theological, historical, and textual points directly against Scripture.
+- **Informational Study Aid Only:** AI-generated summaries, recaps, reflections, and visuals are clearly labeled as AI-generated study tools and may occasionally contain errors or omissions. Cloud Gemini processing runs on a paid, non-training API tier. AI outputs never impersonate God, Jesus Christ, the Holy Spirit, a pastor, or a spiritual advisor, and Scripture is never used to train or fine-tune AI models. Always verify theological, historical, and textual points directly against Scripture.
 - **No Professional Advice:** Nothing in the Service constitutes formal pastoral counseling, medical, mental health, financial, or legal advice.
 - **Synthetic Media Transparency:** Devotional videos and audio recaps that include AI-generated imagery or synthesized narration are disclosed as AI-assisted media where required on our app and social channels.
 

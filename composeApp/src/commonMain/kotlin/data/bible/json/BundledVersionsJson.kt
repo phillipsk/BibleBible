@@ -13,7 +13,7 @@ internal const val BUNDLED_BIBLE_VERSIONS_JSON =
     "hasAudio": true,
     "audioNarrator": "Max McLean",
     "isLicensed": true,
-    "aiTextAllowed": false,
+    "aiTextAllowed": true,
     "cachePolicy": "licensed_30d",
     "cacheTtlDays": 14,
     "copyright": "The Holy Bible, New International Version (NIV) Copyright 1973, 1978, 1984, 2011 by Biblica, Inc. Used by permission. All rights reserved worldwide.",

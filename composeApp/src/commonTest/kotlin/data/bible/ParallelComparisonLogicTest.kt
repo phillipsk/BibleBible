@@ -145,10 +145,21 @@ class ParallelComparisonLogicTest {
         assertTrue(BibleState.isParallelAiTextAllowed())
 
         BibleState.updateSecondaryVersion("NIV")
-        assertFalse(BibleState.isParallelAiTextAllowed())
+        assertTrue(BibleState.isParallelAiTextAllowed())
 
         BibleState.updateSelectedVersion("NIV")
         BibleState.updateSecondaryVersion("KJV")
+        assertTrue(BibleState.isParallelAiTextAllowed())
+
+        BibleState.updateSecondaryVersion("NKJV")
+        assertFalse(BibleState.isParallelAiTextAllowed())
+
+        BibleState.updateSelectedVersion("NKJV")
+        BibleState.updateSecondaryVersion("KJV")
+        assertFalse(BibleState.isParallelAiTextAllowed())
+
+        BibleState.updateSelectedVersion("KJV")
+        BibleState.updateSecondaryVersion("NKJV")
         assertFalse(BibleState.isParallelAiTextAllowed())
 
         BibleState.setParallelEnabled(false)

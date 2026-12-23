@@ -212,7 +212,7 @@ internal fun PlanReaderReflectionCard(
             )
             if (!generated.isNullOrBlank()) {
                 reflectionText = generated
-                reflectionSource = OnDeviceAiAssistant.providerLabel()
+                reflectionSource = "AI · ${OnDeviceAiAssistant.providerLabel()}"
             }
         }
     }
