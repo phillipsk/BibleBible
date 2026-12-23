@@ -16,10 +16,13 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import data.bible.BibleBooksResponse
 import data.bible.BibleState
+import data.bible.BibleVersion
+import data.bible.BibleVersions
 import androidx.compose.ui.test.runComposeUiTest
 import data.bible.DailyVerse
 import data.bible.DailyVerseData
 import data.bible.DailyVerseRepository
+import data.bible.isLicensedDailyVerseExpired
 import data.bible.json.BUNDLED_BIBLE_BOOKS_JSON
 import data.config.CloudFeatureFlagsDto
 import data.config.CloudRuntimeConfigDto
@@ -46,7 +49,63 @@ class VerseOfTheDayCardTest {
         onNodeWithText("Verse of the Day").assertIsDisplayed()
         onNodeWithText("Daily passage").assertIsDisplayed()
         onNodeWithText("3:16 · BSB", substring = true).assertIsDisplayed()
+        onNodeWithTag("votd_licensed_attribution").assertDoesNotExist()
         onNodeWithText("Try again").assertDoesNotExist()
+    }
+
+    @Test
+    fun readyCardShowsLicensedPublisherAttributionForNiv() = runComposeUiTest {
+        val originalVersions = BibleState.bibleVersions
+        val biblicaNotice = "The Holy Bible, New International Version (NIV) Copyright 1973, 1978, 1984, 2011 by Biblica, Inc. Used by permission. All rights reserved worldwide."
+        BibleState.updateBibleVersions(
+            BibleVersions(
+                data = listOf(
+                    BibleVersion(
+                        abbreviation = "NIV",
+                        version = "New International Version",
+                        isLicensed = true,
+                        copyright = biblicaNotice,
+                    )
+                )
+            )
+        )
+        try {
+            setContent {
+                BibleBibleTheme {
+                    VerseOfTheDayCard(
+                        DailyVerseState.Ready(
+                            DailyVerse("NIV", "2026-12-23", DailyVerseData(50, 4, 13, "I can do all this through him who gives me strength.", "PHP"))
+                        ),
+                        "NIV",
+                        {}
+                    )
+                }
+            }
+            onNodeWithTag("votd_licensed_attribution", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithText(biblicaNotice, useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            BibleState.updateBibleVersions(originalVersions)
+        }
+    }
+
+    @Test
+    fun licensedDailyVerseOfflineCacheExpiresAfter30Days() {
+        val originalVersions = BibleState.bibleVersions
+        BibleState.updateBibleVersions(
+            BibleVersions(
+                data = listOf(
+                    BibleVersion(abbreviation = "NIV", version = "New International Version", isLicensed = true),
+                    BibleVersion(abbreviation = "KJV", version = "King James Version", isLicensed = false),
+                )
+            )
+        )
+        try {
+            assertEquals(true, isLicensedDailyVerseExpired("NIV", "2026-10-01", "2026-12-23"))
+            assertEquals(false, isLicensedDailyVerseExpired("NIV", "2026-12-10", "2026-12-23"))
+            assertEquals(false, isLicensedDailyVerseExpired("KJV", "2026-10-01", "2026-12-23"))
+        } finally {
+            BibleState.updateBibleVersions(originalVersions)
+        }
     }
 
     @Test

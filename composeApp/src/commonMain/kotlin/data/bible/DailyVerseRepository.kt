@@ -11,7 +11,9 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -57,6 +59,23 @@ private fun dailyVersePrefKey(version: String): String = "daily_verse_cache_$ver
 private fun DailyVerse.isValid(): Boolean =
     data.text.isNotBlank() && data.chapter > 0 && data.verse > 0
 
+internal fun isLicensedDailyVerseExpired(
+    version: String,
+    persistedDate: String,
+    todayDate: String,
+): Boolean {
+    val normalized = version.trim().uppercase()
+    val meta = BibleState.versionMetadata(normalized)
+    val isLicensed = meta?.isLicensed ?: (normalized in setOf("NIV", "NKJV", "NLT", "ESV"))
+    if (!isLicensed) return false
+    return runCatching {
+        val persisted = LocalDate.parse(persistedDate)
+        val today = LocalDate.parse(todayDate)
+        val ageDays = persisted.daysUntil(today)
+        ageDays > 30 || ageDays < 0
+    }.getOrDefault(true)
+}
+
 /** Bounded per-date session + offline persisted cache; cancellation or errors never poison subsequent retries. */
 internal class DailyVerseRepository(
     private val fetch: suspend (String) -> DailyVerse,
@@ -98,9 +117,11 @@ internal class DailyVerseRepository(
             throw e
         } catch (e: Exception) {
             if (!refresh) {
-                readPersisted(selected)?.let { offlineFallback ->
-                    return@withLock offlineFallback
-                }
+                readPersisted(selected)
+                    ?.takeIf { !isLicensedDailyVerseExpired(selected, it.date, date) }
+                    ?.let { offlineFallback ->
+                        return@withLock offlineFallback
+                    }
             }
             throw e
         }
