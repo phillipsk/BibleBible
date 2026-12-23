@@ -152,6 +152,7 @@ class CloudConfigRepositoryTest {
         assertTrue(CloudSessionManager.cloudSearchAiFallbackEnabled)
         assertEquals("adaptive", CloudSessionManager.homePlansLayout)
         assertTrue(CloudSessionManager.parallelComparisonEnabled)
+        assertFalse(CloudSessionManager.licenseAttributionNoticesEnabled)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -178,6 +179,7 @@ class CloudConfigRepositoryTest {
                     cloudSearchAiFallbackEnabled = false,
                     homePlansLayout = "TWIN_CARDS",
                     parallelComparisonEnabled = false,
+                    licenseAttributionNoticesEnabled = true,
                 )
             )
         )
@@ -203,6 +205,7 @@ class CloudConfigRepositoryTest {
         assertFalse(CloudSessionManager.cloudSearchAiFallbackEnabled)
         assertEquals("twin_cards", CloudSessionManager.homePlansLayout)
         assertFalse(CloudSessionManager.parallelComparisonEnabled)
+        assertTrue(CloudSessionManager.licenseAttributionNoticesEnabled)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(

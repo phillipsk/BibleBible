@@ -26,6 +26,8 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.runComposeUiTest
@@ -265,6 +267,50 @@ class ReaderPolishAndDeepLinkUiTest {
             assertEquals("JHN.3", BibleState.selectedChapter)
             assertFalse(scaffoldState.bottomSheetState.isExpanded)
         }
+    }
+
+    @Test
+    fun bottomSheetConfigViewScrollsAsUnifiedContainerThroughHistory() = runComposeUiTest {
+        val books = Json.decodeFromString<BibleBooksResponse>(BUNDLED_BIBLE_BOOKS_JSON)
+        BibleState.updateBooks(books)
+        BibleState.updateSelectedBook(books.data!!.first { it.bookId == "JHN" })
+        val history = (1..10).map { ch ->
+            SelectReadingHistory(DATE = "2026-12-23", b = "43", c = ch.toString())
+        }
+        BibleState.updateReadingHistory(history)
+
+        lateinit var scaffoldState: androidx.compose.material.BottomSheetScaffoldState
+        setContent {
+            BibleBibleTheme {
+                scaffoldState = androidx.compose.material.rememberBottomSheetScaffoldState(
+                    bottomSheetState = rememberBottomSheetState(BottomSheetValue.Expanded)
+                )
+                Box(modifier = Modifier.size(420.dp, 680.dp)) {
+                    androidx.compose.material.BottomSheetScaffold(
+                        scaffoldState = scaffoldState,
+                        sheetPeekHeight = 0.dp,
+                        sheetContent = {
+                            ui.configs.BottomSheetConfigView(
+                                bibleVersionsList = BibleVersions(),
+                                showAISummary = false,
+                                bottomSheetState = scaffoldState.bottomSheetState,
+                                autoDismissDelayMs = 0L,
+                                onInitialLoad = {},
+                            )
+                        },
+                    ) {
+                        Box(modifier = Modifier.size(420.dp, 680.dp))
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        onNodeWithTag("bottom_sheet_scroll_container").assertIsDisplayed()
+        onNodeWithTag("bottom_sheet_scroll_container")
+            .performScrollToNode(hasTestTag("reading_history_item_9"))
+        waitForIdle()
+        onNodeWithTag("reading_history_item_9").assertIsDisplayed()
     }
 
     @Test

@@ -157,6 +157,7 @@ internal fun BiblicalShortsScreen(
     }
     var seekTargetSeconds by remember { mutableStateOf(0) }
     var seekRequestId by remember { mutableStateOf(0) }
+    var failedNativeClockKey by remember { mutableStateOf<String?>(null) }
     var showSwipeHint by remember { mutableStateOf(false) }
     var showGestureLegend by remember { mutableStateOf(false) }
     var lastLegendEvaluatedPage by remember { mutableStateOf(-1) }
@@ -313,6 +314,9 @@ internal fun BiblicalShortsScreen(
         elapsedSeconds = 0
         completedPlaysOnCurrentShort = 0
         lastLoopEventMs = 0L
+        seekTargetSeconds = 0
+        seekRequestId = 0
+        failedNativeClockKey = null
         isPaused = false
         val isManualBack = previousPageIndex >= 0 && pagerState.currentPage < previousPageIndex
         val isManualRevisit = !wasAutoAdvance && (isManualBack || (activeShort != null && activeShort.id in sessionViewedIds))
@@ -441,11 +445,32 @@ internal fun BiblicalShortsScreen(
         }
     }
 
-    LaunchedEffect(enablePlaybackTimer, activeShort?.id, isPaused, isAppInForeground, showTutorialOverlay) {
-        if (!enablePlaybackTimer || activeShort == null || isPaused || !isAppInForeground || showTutorialOverlay) {
+    val activeShortClockKey = activeShort?.let { "${it.id}|${it.videoUrl.trim()}" }
+    val hasNativePlayerClock = videoPreviewOverride == null &&
+        activeShort?.hasValidVideoStream() == true &&
+        failedNativeClockKey != activeShortClockKey
+
+    LaunchedEffect(
+        enablePlaybackTimer,
+        activeShort?.id,
+        activeShortClockKey,
+        hasNativePlayerClock,
+        isPaused,
+        isAppInForeground,
+        showTutorialOverlay,
+    ) {
+        if (!ShortsPlaybackLogic.shouldRunFallbackTimer(
+                enablePlaybackTimer = enablePlaybackTimer,
+                hasActiveShort = activeShort != null,
+                isPaused = isPaused,
+                isAppInForeground = isAppInForeground,
+                showTutorialOverlay = showTutorialOverlay,
+                hasNativePlayerClock = hasNativePlayerClock,
+            )
+        ) {
             return@LaunchedEffect
         }
-        val maxDuration = activeShort.effectiveInAppDurationSeconds()
+        val maxDuration = activeShort?.effectiveInAppDurationSeconds() ?: return@LaunchedEffect
         while (isActive) {
             withContext(Dispatchers.Default) {
                 delay(1000L)
@@ -667,6 +692,14 @@ internal fun BiblicalShortsScreen(
                                         elapsedSeconds = pageElapsed,
                                         seekTargetSeconds = seekTargetSeconds,
                                         seekRequestId = seekRequestId,
+                                        onPositionSecondsChanged = { sec ->
+                                            if (isCurrentPage) elapsedSeconds = sec.coerceIn(0, maxDuration)
+                                        },
+                                        onPlaybackError = {
+                                            if (isCurrentPage) {
+                                                failedNativeClockKey = "${shortItem.id}|${shortItem.videoUrl.trim()}"
+                                            }
+                                        },
                                         onLoopCompleted = { if (isCurrentPage) handlePlaybackLoopCompleted() },
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -775,6 +808,14 @@ internal fun BiblicalShortsScreen(
                                             elapsedSeconds = pageElapsed,
                                             seekTargetSeconds = seekTargetSeconds,
                                             seekRequestId = seekRequestId,
+                                            onPositionSecondsChanged = { sec ->
+                                                if (isCurrentPage) elapsedSeconds = sec.coerceIn(0, maxDuration)
+                                            },
+                                            onPlaybackError = {
+                                                if (isCurrentPage) {
+                                                    failedNativeClockKey = "${shortItem.id}|${shortItem.videoUrl.trim()}"
+                                                }
+                                            },
                                             onLoopCompleted = { if (isCurrentPage) handlePlaybackLoopCompleted() },
                                             modifier = Modifier.fillMaxSize(),
                                         )
@@ -853,6 +894,14 @@ internal fun BiblicalShortsScreen(
                                     elapsedSeconds = pageElapsed,
                                     seekTargetSeconds = seekTargetSeconds,
                                     seekRequestId = seekRequestId,
+                                    onPositionSecondsChanged = { sec ->
+                                        if (isCurrentPage) elapsedSeconds = sec.coerceIn(0, maxDuration)
+                                    },
+                                    onPlaybackError = {
+                                        if (isCurrentPage) {
+                                            failedNativeClockKey = "${shortItem.id}|${shortItem.videoUrl.trim()}"
+                                        }
+                                    },
                                     onLoopCompleted = { if (isCurrentPage) handlePlaybackLoopCompleted() },
                                     modifier = Modifier.fillMaxSize(),
                                 )

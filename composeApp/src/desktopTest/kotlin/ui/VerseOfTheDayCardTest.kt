@@ -81,9 +81,19 @@ class VerseOfTheDayCardTest {
                     )
                 }
             }
+            onNodeWithTag("votd_licensed_attribution", useUnmergedTree = true).assertDoesNotExist()
+            runOnIdle {
+                CloudSessionManager.applyRuntimeConfig(
+                    CloudRuntimeConfigDto(
+                        features = CloudFeatureFlagsDto(licenseAttributionNoticesEnabled = true),
+                    ),
+                )
+            }
+            waitForIdle()
             onNodeWithTag("votd_licensed_attribution", useUnmergedTree = true).assertIsDisplayed()
             onNodeWithText(biblicaNotice, useUnmergedTree = true).assertIsDisplayed()
         } finally {
+            CloudSessionManager.resetForTesting()
             BibleState.updateBibleVersions(originalVersions)
         }
     }

@@ -49,3 +49,4 @@ When completing a significant milestone or preparing to switch conversations:
   cd backend && npm test
   ```
 - **Mobile Store Builds & Assets**: Follow [docs/mobile-test-release.md](docs/mobile-test-release.md) and `.github/workflows/mobile-test-release.yml` to publish Android (`internal` track) and iOS (`TestFlight`) test builds before Managed Publishing / Manual Release submission, and verify all icons, screenshots, trailers, and previews against [docs/STORE_ASSET_RUBRIC_4_0.md](docs/STORE_ASSET_RUBRIC_4_0.md).
+- **Release Branch Hold Policy (`release/* -> main`)**: Merge `feature/<release>-*` PRs into their target `release/<x.y>` branch as work completes. Keep `release/<x.y> -> main` PRs **OPEN as Draft / HELD** until that release is approved and shipped to production stores (Google Play and App Store Connect); never merge `release/* -> main` during a general PR cleanup unless the release is explicitly confirmed live.
