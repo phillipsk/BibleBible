@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.math.ceil
 
 @Serializable
 internal data class BiblicalShortSceneDto(
@@ -59,8 +60,13 @@ internal data class BiblicalShortDto(
         return null
     }
 
+    fun hasValidVideoStream(): Boolean {
+        val clean = videoUrl.trim()
+        return clean.startsWith("http://") || clean.startsWith("https://")
+    }
+
     fun effectiveInAppDurationSeconds(): Int =
-        inAppCutoffSeconds()?.toInt()?.coerceAtLeast(1) ?: durationSeconds.coerceAtLeast(1)
+        inAppCutoffSeconds()?.let { ceil(it).toInt() }?.coerceAtLeast(1) ?: durationSeconds.coerceAtLeast(1)
 
     fun effectiveScene2StartSeconds(): Int {
         val total = effectiveInAppDurationSeconds()
@@ -107,7 +113,7 @@ private fun shortItem(
     scene2StartSeconds: Int? = null,
     directVideoUrl: String = "",
 ): BiblicalShortDto {
-    val inAppDur = (bodyDurationSeconds?.toInt() ?: durationSeconds).coerceAtLeast(1)
+    val inAppDur = (bodyDurationSeconds?.takeIf { it > 0.0 }?.let { ceil(it).toInt() } ?: durationSeconds).coerceAtLeast(1)
     val split1 = (scene2StartSeconds ?: (inAppDur / 3)).coerceIn(1, (inAppDur - 1).coerceAtLeast(1))
     val split2 = maxOf(split1 + 2, (inAppDur * 2) / 3).coerceAtMost(inAppDur)
     val cleanBase = gatewayBaseUrl.trim().trimEnd('/')

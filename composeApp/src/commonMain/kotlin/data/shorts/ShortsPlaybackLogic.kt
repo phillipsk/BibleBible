@@ -322,6 +322,33 @@ internal object ShortsPlaybackLogic {
         completedPlays: Int,
         autoAdvanceAfterPlays: Int = SHORTS_AUTO_ADVANCE_AFTER_PLAYS,
     ): Boolean = completedPlays >= autoAdvanceAfterPlays
+
+    /**
+     * Only run the detached wall-clock fallback timer when no native video player clock
+     * is driving playback progress and loop completion (e.g. storyboard-only items,
+     * preview overrides, or after a native player error).
+     */
+    fun shouldRunFallbackTimer(
+        enablePlaybackTimer: Boolean,
+        hasActiveShort: Boolean,
+        isPaused: Boolean,
+        isAppInForeground: Boolean,
+        showTutorialOverlay: Boolean,
+        hasNativePlayerClock: Boolean,
+    ): Boolean = enablePlaybackTimer &&
+        hasActiveShort &&
+        !isPaused &&
+        isAppInForeground &&
+        !showTutorialOverlay &&
+        !hasNativePlayerClock
+
+    fun clampPositionSeconds(
+        positionMs: Long,
+        maxDurationSeconds: Int,
+    ): Int {
+        if (maxDurationSeconds <= 0) return 0
+        return (positionMs.coerceAtLeast(0L) / 1000L).toInt().coerceIn(0, maxDurationSeconds)
+    }
 }
 
 internal class ShortsProgressManager(
