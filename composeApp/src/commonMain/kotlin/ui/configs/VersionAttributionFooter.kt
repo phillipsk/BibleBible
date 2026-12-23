@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.bible.BibleVersion
+import data.config.CloudSessionManager
 
 private const val API_BIBLE_STARTER_URL = "https://api.bible"
 
@@ -29,7 +30,7 @@ internal fun VersionAttributionFooter(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (version == null) return
+    if (version == null || !CloudSessionManager.licenseAttributionNoticesEnabled) return
     val copyrightText = version.copyright?.trim().orEmpty()
     val publisherUrl = version.attributionUrl?.trim().orEmpty()
     val publisherLabel = version.attributionLabel?.trim().orEmpty()
@@ -124,6 +125,7 @@ internal fun MultiVersionAttributionFooter(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (!CloudSessionManager.licenseAttributionNoticesEnabled) return
     val distinctVersions = versions.distinctBy { it.shortChipLabel }
     if (distinctVersions.isEmpty()) return
     if (distinctVersions.size == 1) {

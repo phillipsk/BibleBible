@@ -48,6 +48,7 @@ import data.bible.DailyVerseRepository
 import data.bible.bibleBooksFull
 import data.bible.dailyVerseRepository
 import data.bible.utcToday
+import data.config.CloudSessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
@@ -302,7 +303,7 @@ internal fun VerseOfTheDayCard(
                         )
                     }
                     val versionMeta = BibleState.versionMetadata(version)
-                    if (versionMeta?.isLicensed == true) {
+                    if (CloudSessionManager.licenseAttributionNoticesEnabled && versionMeta?.isLicensed == true) {
                         val attributionText = versionMeta.copyright?.trim().orEmpty()
                             .ifEmpty { "$version · Licensed via api.bible" }
                         Text(

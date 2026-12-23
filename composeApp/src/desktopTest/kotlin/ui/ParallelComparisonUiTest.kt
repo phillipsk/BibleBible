@@ -39,6 +39,8 @@ import data.bible.Chapter
 import data.bible.ChapterAudioResponse
 import data.bible.json.BUNDLED_BIBLE_BOOKS_JSON
 import data.bible.json.BUNDLED_BIBLE_VERSIONS_JSON
+import data.config.CloudFeatureFlagsDto
+import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
 import data.shorts.InMemoryShortsPrefsBacking
 import kotlinx.serialization.json.Json
@@ -488,6 +490,15 @@ class ParallelComparisonUiTest {
         onNodeWithText("NKJV v16: NU reads only begotten Son").assertIsDisplayed()
 
         onNodeWithTag("parallel_columns_list").performScrollToIndex(2)
+        waitForIdle()
+        onNodeWithTag("parallel_chapter_attribution_footer").assertDoesNotExist()
+        runOnIdle {
+            CloudSessionManager.applyRuntimeConfig(
+                CloudRuntimeConfigDto(
+                    features = CloudFeatureFlagsDto(licenseAttributionNoticesEnabled = true),
+                ),
+            )
+        }
         waitForIdle()
         onNodeWithTag("parallel_chapter_attribution_footer").assertIsDisplayed()
         onNodeWithTag("parallel_chapter_attribution_publisher_link_NIV").assertIsDisplayed()

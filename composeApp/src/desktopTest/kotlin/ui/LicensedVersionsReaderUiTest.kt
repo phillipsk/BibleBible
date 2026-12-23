@@ -22,6 +22,9 @@ import data.bible.BookData
 import data.bible.Chapter
 import data.bible.ChapterAudioResponse
 import data.bible.ChapterCount
+import data.config.CloudFeatureFlagsDto
+import data.config.CloudRuntimeConfigDto
+import data.config.CloudSessionManager
 import data.bible.json.BUNDLED_BIBLE_BOOKS_JSON
 import data.bible.json.BUNDLED_BIBLE_VERSIONS_JSON
 import data.gemini.CandidateDto
@@ -47,6 +50,7 @@ class LicensedVersionsReaderUiTest {
 
     @AfterTest
     fun resetState() {
+        CloudSessionManager.resetForTesting()
         GeminiModel.cancelPendingSummary(preserveShowSummary = false)
         BibleState.updateBooks(originalBooks)
         BibleState.updateBibleVersions(originalVersions)
@@ -137,6 +141,15 @@ class LicensedVersionsReaderUiTest {
         onNodeWithTag("chapter_footnotes_list").assertIsDisplayed()
         onNodeWithText("v16: Or gave his only Son").assertIsDisplayed()
 
+        onNodeWithTag("chapter_attribution_footer").assertDoesNotExist()
+        runOnIdle {
+            CloudSessionManager.applyRuntimeConfig(
+                CloudRuntimeConfigDto(
+                    features = CloudFeatureFlagsDto(licenseAttributionNoticesEnabled = true),
+                ),
+            )
+        }
+        waitForIdle()
         onNodeWithTag("chapter_attribution_footer").assertIsDisplayed()
         onNodeWithTag("chapter_attribution_publisher_link").assertIsDisplayed()
         onNodeWithTag("chapter_attribution_apibible_link").assertIsDisplayed()
@@ -235,6 +248,16 @@ class LicensedVersionsReaderUiTest {
         onNodeWithText("John 3 · NIV").assertIsDisplayed()
         onNodeWithTag("ai_summary_attribution_footer").assertIsDisplayed()
         onNodeWithText("AI-generated study aid. Verify against Scripture.").assertIsDisplayed()
+        onNodeWithText(nivCopyright).assertDoesNotExist()
+
+        runOnIdle {
+            CloudSessionManager.applyRuntimeConfig(
+                CloudRuntimeConfigDto(
+                    features = CloudFeatureFlagsDto(licenseAttributionNoticesEnabled = true),
+                ),
+            )
+        }
+        waitForIdle()
         onNodeWithText(nivCopyright).assertIsDisplayed()
 
         runOnIdle {

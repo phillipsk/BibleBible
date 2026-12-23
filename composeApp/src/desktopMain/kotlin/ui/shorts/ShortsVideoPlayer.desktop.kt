@@ -13,6 +13,8 @@ internal actual fun ShortsVideoPlayer(
     elapsedSeconds: Int,
     seekTargetSeconds: Int,
     seekRequestId: Int,
+    onPositionSecondsChanged: (Int) -> Unit,
+    onPlaybackError: () -> Unit,
     onLoopCompleted: () -> Unit,
     modifier: Modifier,
 ) {

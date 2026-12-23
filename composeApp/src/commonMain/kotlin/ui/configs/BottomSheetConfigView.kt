@@ -135,134 +135,155 @@ internal fun BottomSheetConfigView(
                     .background(Color(0xFFFBD38D)),
             )
         }
-        if (!showAISummary) {
-            BibleMenu(
-                bibleVersionsList = bibleVersionsList,
-                selectedVersion = BibleState.selectedVersion,
-                bottomSheetState = bottomSheetState,
-                onInteraction = { interactionNonce++ },
-            )
-            if (CloudSessionManager.parallelComparisonEnabled && bibleVersionsList.data.size >= 2) {
-                ParallelComparisonSheetSection(
-                    bibleVersionsList = bibleVersionsList,
-                    onInteraction = { interactionNonce++ },
-                    onOpenQuickPeek = {
-                        interactionNonce++
-                        scope.launch { bottomSheetState.collapse() }
-                        BibleState.openQuickPeekForCurrentChapter(source = "settings")
-                    },
-                    onSwapOrAutoSwapPrimary = { newPrimary ->
-                        scope.launch {
-                            updateUserPrefsBibleVersion(newPrimary)
-                        }
-                    },
-                )
-            }
-            DualVersionAttributionFooter(
-                primaryVersion = BibleState.versionMetadata(BibleState.selectedVersion),
-                secondaryVersion = if (isParallelActive) {
-                    BibleState.versionMetadata(BibleState.resolvedSecondaryVersion())
-                } else {
-                    null
-                },
-                testTagPrefix = "bottom_sheet",
-                compact = true,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-        FontSizeSlider(
-            bottomSheetState = bottomSheetState,
-            onInteraction = { interactionNonce++ },
-        )
-        if (VotdNotificationController.isSupported) {
-            DailyVerseNotificationToggleRow(
-                onInteraction = { interactionNonce++ },
-            )
-            DailyReminderTimePickerRow(
-                selectedHour = VotdNotificationController.reminderHour,
-                selectedMinute = VotdNotificationController.reminderMinute,
-                onTimeSelected = { hour, minute ->
-                    interactionNonce++
-                    VotdNotificationController.updateReminderTime(hour, minute)
-                },
-                labelColor = Color(0xFFFBD38D),
-                onMenuOpened = { interactionNonce++ },
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            )
-            Divider(
-                color = Color(0x33FBD38D),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-            )
-        }
-        if (CloudSessionManager.readingPlansEnabled) {
-            val activePlan = ReadingPlanRepository.activeOrDefaultPlan()
-            val planProgress = ReadingPlanRepository.progressFor(activePlan)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0x1CFBD38D),
-                border = BorderStroke(1.dp, Color(0x4DFBD38D)),
-                elevation = 0.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        interactionNonce++
-                        scope.launch { bottomSheetState.collapse() }
-                        BibleState.openReadingPlans()
-                    }
-                    .testTag("bottom_sheet_reading_plans_row"),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = "Bible Reading Plans",
-                            color = Color(0xFFFBD38D),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "${activePlan.title} (${planProgress.percentComplete}% complete)",
-                            color = Color(0xFFE2E8F0),
-                            fontSize = 12.5.sp,
-                        )
-                    }
-                    Text(
-                        text = "Open >",
-                        color = Color(0xFFFBD38D),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .testTag("bottom_sheet_scroll_container"),
+        ) {
+            if (!showAISummary) {
+                item(key = "bible_menu") {
+                    BibleMenu(
+                        bibleVersionsList = bibleVersionsList,
+                        selectedVersion = BibleState.selectedVersion,
+                        bottomSheetState = bottomSheetState,
+                        onInteraction = { interactionNonce++ },
                     )
                 }
+                if (CloudSessionManager.parallelComparisonEnabled && bibleVersionsList.data.size >= 2) {
+                    item(key = "parallel_section") {
+                        ParallelComparisonSheetSection(
+                            bibleVersionsList = bibleVersionsList,
+                            onInteraction = { interactionNonce++ },
+                            onOpenQuickPeek = {
+                                interactionNonce++
+                                scope.launch { bottomSheetState.collapse() }
+                                BibleState.openQuickPeekForCurrentChapter(source = "settings")
+                            },
+                            onSwapOrAutoSwapPrimary = { newPrimary ->
+                                scope.launch {
+                                    updateUserPrefsBibleVersion(newPrimary)
+                                }
+                            },
+                        )
+                    }
+                }
+                if (CloudSessionManager.licenseAttributionNoticesEnabled) {
+                    item(key = "attribution_footer") {
+                        DualVersionAttributionFooter(
+                            primaryVersion = BibleState.versionMetadata(BibleState.selectedVersion),
+                            secondaryVersion = if (isParallelActive) {
+                                BibleState.versionMetadata(BibleState.resolvedSecondaryVersion())
+                            } else {
+                                null
+                            },
+                            testTagPrefix = "bottom_sheet",
+                            compact = true,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
             }
-        }
-        if (!readingHistory.isNullOrEmpty()) {
-            Text(
-                text = "Reading History",
-                fontFamily = MaterialTheme.typography.h1.fontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = Color(0xFFFBD38D),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-            )
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp, start = 4.dp, end = 4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .testTag("reading_history_list"),
-            ) {
-                itemsIndexed(readingHistory) { index, historyItem ->
+            item(key = "font_size_slider") {
+                FontSizeSlider(
+                    bottomSheetState = bottomSheetState,
+                    onInteraction = { interactionNonce++ },
+                )
+            }
+            if (VotdNotificationController.isSupported) {
+                item(key = "votd_notifications") {
+                    Column {
+                        DailyVerseNotificationToggleRow(
+                            onInteraction = { interactionNonce++ },
+                        )
+                        DailyReminderTimePickerRow(
+                            selectedHour = VotdNotificationController.reminderHour,
+                            selectedMinute = VotdNotificationController.reminderMinute,
+                            onTimeSelected = { hour, minute ->
+                                interactionNonce++
+                                VotdNotificationController.updateReminderTime(hour, minute)
+                            },
+                            labelColor = Color(0xFFFBD38D),
+                            onMenuOpened = { interactionNonce++ },
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                        Divider(
+                            color = Color(0x33FBD38D),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+            if (CloudSessionManager.readingPlansEnabled) {
+                item(key = "reading_plans") {
+                    val activePlan = ReadingPlanRepository.activeOrDefaultPlan()
+                    val planProgress = ReadingPlanRepository.progressFor(activePlan)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0x1CFBD38D),
+                        border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+                        elevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                interactionNonce++
+                                scope.launch { bottomSheetState.collapse() }
+                                BibleState.openReadingPlans()
+                            }
+                            .testTag("bottom_sheet_reading_plans_row"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "Bible Reading Plans",
+                                    color = Color(0xFFFBD38D),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "${activePlan.title} (${planProgress.percentComplete}% complete)",
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 12.5.sp,
+                                )
+                            }
+                            Text(
+                                text = "Open >",
+                                color = Color(0xFFFBD38D),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+            if (!readingHistory.isNullOrEmpty()) {
+                item(key = "reading_history_header") {
+                    Text(
+                        text = "Reading History",
+                        fontFamily = MaterialTheme.typography.h1.fontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = Color(0xFFFBD38D),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                    )
+                }
+                itemsIndexed(
+                    items = readingHistory,
+                    key = { index, item -> "history_${index}_$item" },
+                ) { index, historyItem ->
                     val isHighlighted = highlightedHistoryIndex == index
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -282,6 +303,7 @@ internal fun BottomSheetConfigView(
                         elevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
                             .testTag("reading_history_item_$index")
                             .clickable {
                                 interactionNonce++

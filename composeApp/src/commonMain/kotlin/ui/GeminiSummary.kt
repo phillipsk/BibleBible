@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
 import data.bible.BibleState
+import data.config.CloudSessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -234,7 +235,12 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                                 lineHeight = 15.sp,
                             )
                             val licensedCopyright = activeMeta?.copyright?.trim().orEmpty()
-                            if (activeMeta?.isLicensed == true && versionAllowed && licensedCopyright.isNotEmpty()) {
+                            if (
+                                CloudSessionManager.licenseAttributionNoticesEnabled &&
+                                activeMeta?.isLicensed == true &&
+                                versionAllowed &&
+                                licensedCopyright.isNotEmpty()
+                            ) {
                                 Text(
                                     text = licensedCopyright,
                                     color = Color(0xFF94A3B8),
