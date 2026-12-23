@@ -43,7 +43,7 @@ class CloudConfigRepositoryTest {
         val kjv = versions.first { it.abbreviation == "KJV" }
         assertEquals("NIV", niv.uiAbbreviation)
         assertTrue(niv.hasAudio)
-        assertFalse(niv.aiTextAllowed)
+        assertTrue(niv.aiTextAllowed)
         assertTrue(niv.requiresStarterLink)
         assertEquals("NKJV", nkjv.uiAbbreviation)
         assertFalse(nkjv.hasAudio)
@@ -151,6 +151,7 @@ class CloudConfigRepositoryTest {
         assertTrue(CloudSessionManager.onDeviceAiEnabled)
         assertTrue(CloudSessionManager.cloudSearchAiFallbackEnabled)
         assertEquals("adaptive", CloudSessionManager.homePlansLayout)
+        assertTrue(CloudSessionManager.parallelComparisonEnabled)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -176,6 +177,7 @@ class CloudConfigRepositoryTest {
                     onDeviceAiEnabled = false,
                     cloudSearchAiFallbackEnabled = false,
                     homePlansLayout = "TWIN_CARDS",
+                    parallelComparisonEnabled = false,
                 )
             )
         )
@@ -200,6 +202,7 @@ class CloudConfigRepositoryTest {
         assertFalse(CloudSessionManager.onDeviceAiEnabled)
         assertFalse(CloudSessionManager.cloudSearchAiFallbackEnabled)
         assertEquals("twin_cards", CloudSessionManager.homePlansLayout)
+        assertFalse(CloudSessionManager.parallelComparisonEnabled)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(

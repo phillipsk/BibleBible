@@ -91,6 +91,8 @@ class SearchAndReadingPlansUiTest {
         onNodeWithTag("spotlight_filter_topics").performClick()
         onNodeWithTag("search_masonry_wall").assertIsDisplayed()
         onNodeWithTag("search_ai_routing_pill").assertIsDisplayed()
+        // Verify compact masonry cards (e.g., Rest) still render their excerpt text.
+        onNodeWithText("Come unto me, all ye that labour", substring = true).assertIsDisplayed()
     }
 
     @Test

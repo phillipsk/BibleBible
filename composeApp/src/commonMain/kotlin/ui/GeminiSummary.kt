@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -126,6 +127,8 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                     elevation = 4.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    val activeMeta = BibleState.activeVersionMetadata()
+                    val versionAllowed = BibleState.isActiveVersionAiTextAllowed()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -155,8 +158,14 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                             val chapterNum = BibleState.bibleChapter?.chapterId
                             val bookName = BibleState.selectedBook.cleanedName.orEmpty()
                             if (bookName.isNotBlank() && chapterNum != null) {
+                                val versionLabel = BibleState.selectedVersion.trim().uppercase()
+                                val refLabel = if (versionAllowed && versionLabel.isNotBlank()) {
+                                    "$bookName $chapterNum · $versionLabel"
+                                } else {
+                                    "$bookName $chapterNum"
+                                }
                                 Text(
-                                    text = "$bookName $chapterNum",
+                                    text = refLabel,
                                     color = Color(0xFF94A3B8),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -208,6 +217,30 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                                         lineHeight = (selectedFontSize * 1.5f).sp,
                                     )
                                 }
+                            }
+                        }
+
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .testTag("ai_summary_attribution_footer"),
+                        ) {
+                            Text(
+                                text = "AI-generated study aid. Verify against Scripture.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            )
+                            val licensedCopyright = activeMeta?.copyright?.trim().orEmpty()
+                            if (activeMeta?.isLicensed == true && versionAllowed && licensedCopyright.isNotEmpty()) {
+                                Text(
+                                    text = licensedCopyright,
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                )
                             }
                         }
                     }

@@ -15,6 +15,8 @@ import data.config.CloudSessionManager
 import data.diagnostics.DebugLog
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
+import data.appPrefs.PARALLEL_SPLIT_RATIO_DEFAULT
+import data.appPrefs.ParallelComparisonPrefs
 import data.appPrefs.ReadingSession
 import data.auth.AuthRepository
 import data.notifications.PushDestinationKind
@@ -25,6 +27,7 @@ import data.plans.ActivePlanReadingContext
 import data.sermon.SermonAudioPlaybackController
 import data.sermon.SermonRecordingController
 import data.sermon.SermonScriptureTimestampDto
+import data.shorts.ShortsPrefsBacking
 import data.shorts.platformShortsPrefsBacking
 import email.kevinphillips.biblebible.BuildKonfig
 import email.kevinphillips.biblebible.db.SelectReadingHistory
@@ -507,6 +510,19 @@ internal object BibleState {
                 _selectedVersion.value = normalizedTranslation(_selectedVersion.value)
             }
         }
+        if (newVersions.data.isNotEmpty() && secondaryVersion.isNotEmpty()) {
+            val secondaryValid = newVersions.data.any {
+                it.abbreviation.equals(secondaryVersion, ignoreCase = true)
+            } && !secondaryVersion.equals(_selectedVersion.value, ignoreCase = true)
+            if (!secondaryValid) {
+                val retiredSecondary = secondaryVersion
+                secondaryVersion = defaultSecondaryVersionFor(selectedVersion, newVersions.data)
+                if (parallelSecondaryChapter?.version.equals(retiredSecondary, ignoreCase = true)) {
+                    parallelSecondaryChapter = null
+                    parallelSecondaryError = null
+                }
+            }
+        }
     }
 
     fun versionMetadata(versionAbbr: String = selectedVersion): BibleVersion? =
@@ -519,7 +535,408 @@ internal object BibleState {
     fun isActiveVersionAiTextAllowed(versionAbbr: String = selectedVersion): Boolean {
         val meta = versionMetadata(versionAbbr)
         if (meta != null) return meta.aiTextAllowed
-        return versionAbbr.trim().uppercase() !in setOf("NIV", "NKJV", "NLT", "ESV")
+        return versionAbbr.trim().uppercase() !in setOf("NKJV", "NLT", "ESV")
+    }
+
+    internal var parallelPrefsBackingOverrideForTesting: ShortsPrefsBacking? = null
+
+    private fun resolveParallelPrefsBacking(backing: ShortsPrefsBacking?): ShortsPrefsBacking =
+        backing ?: parallelPrefsBackingOverrideForTesting ?: platformShortsPrefsBacking()
+
+    var parallelEnabled by mutableStateOf(false)
+        private set
+
+    var secondaryVersion by mutableStateOf("")
+        private set
+
+    var parallelSplitRatio by mutableStateOf(PARALLEL_SPLIT_RATIO_DEFAULT)
+        private set
+
+    var parallelSyncEnabled by mutableStateOf(true)
+        private set
+
+    var parallelSecondaryChapter by mutableStateOf<BibleChapterUIState?>(null)
+        private set
+
+    var parallelSecondaryLoading by mutableStateOf(false)
+        private set
+
+    var parallelSecondaryError by mutableStateOf<String?>(null)
+        private set
+
+    var parallelAudioVersion by mutableStateOf<String?>(null)
+
+    var activeReaderCenteredVerse by mutableStateOf<Int?>(null)
+
+    var quickPeekVerseNumber by mutableStateOf<Int?>(null)
+        private set
+
+    var quickPeekBookId by mutableStateOf<String?>(null)
+        private set
+
+    var quickPeekChapter by mutableStateOf<Int?>(null)
+        private set
+
+    var quickPeekExtraVersion by mutableStateOf("")
+        private set
+
+    var quickPeekVersionChapters by mutableStateOf<Map<String, BibleChapterUIState>>(emptyMap())
+        private set
+
+    var quickPeekLoadingVersions by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    var quickPeekErrors by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    val isQuickPeekOpen: Boolean
+        get() = quickPeekVerseNumber != null && quickPeekBookId != null && quickPeekChapter != null
+
+    val isParallelModeActive: Boolean
+        get() = parallelEnabled && data.config.CloudSessionManager.parallelComparisonEnabled
+
+    fun resolvedSecondaryVersion(): String {
+        val candidate = secondaryVersion.trim().uppercase()
+        if (candidate.isNotEmpty() && !candidate.equals(selectedVersion, ignoreCase = true)) {
+            val catalog = bibleVersions.data
+            if (catalog.isEmpty() || catalog.any { it.abbreviation.equals(candidate, ignoreCase = true) }) {
+                return candidate
+            }
+        }
+        return defaultSecondaryVersionFor(selectedVersion, bibleVersions.data)
+    }
+
+    fun isParallelAiTextAllowed(): Boolean =
+        isActiveVersionAiTextAllowed(selectedVersion) &&
+            (!isParallelModeActive || isActiveVersionAiTextAllowed(resolvedSecondaryVersion()))
+
+    fun restorePersistedParallelPreferences(backing: ShortsPrefsBacking? = null) {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        val loaded = ParallelComparisonPrefs.load(resolvedBacking)
+        parallelSplitRatio = loaded.splitRatio
+        parallelSyncEnabled = loaded.syncEnabled
+        val candidateSecondary = loaded.secondaryVersion
+        secondaryVersion = if (
+            candidateSecondary.isNotBlank() &&
+            !candidateSecondary.equals(selectedVersion, ignoreCase = true) &&
+            (bibleVersions.data.isEmpty() || bibleVersions.data.any {
+                it.abbreviation.equals(candidateSecondary, ignoreCase = true)
+            })
+        ) {
+            candidateSecondary
+        } else {
+            defaultSecondaryVersionFor(selectedVersion, bibleVersions.data)
+        }
+        parallelEnabled = loaded.enabled
+    }
+
+    fun setParallelEnabled(
+        enabled: Boolean,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        if (enabled) {
+            val resolvedSecondary = resolvedSecondaryVersion()
+            if (secondaryVersion != resolvedSecondary) {
+                secondaryVersion = resolvedSecondary
+            }
+            if (persist) {
+                ParallelComparisonPrefs.saveSecondaryVersion(resolvedSecondary, resolvedBacking)
+            }
+            if (GeminiModel.showSummary) {
+                GeminiModel.cancelPendingSummary(preserveShowSummary = false)
+            }
+        } else {
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        }
+        parallelEnabled = enabled
+        if (persist) {
+            ParallelComparisonPrefs.saveEnabled(enabled, resolvedBacking)
+        }
+        AnalyticsTracker.track(
+            name = "parallel_mode_toggled",
+            category = "reading",
+            properties = mapOf(
+                "enabled" to enabled.toString(),
+                "primary" to selectedVersion,
+                "secondary" to resolvedSecondaryVersion(),
+            ),
+        )
+    }
+
+    fun updateSecondaryVersion(
+        version: String,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ): Boolean {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        val target = normalizedTranslation(version)
+        val previousPrimary = selectedVersion
+        val previousSecondary = resolvedSecondaryVersion()
+
+        if (target.equals(previousPrimary, ignoreCase = true)) {
+            val nextPrimary = if (!previousSecondary.equals(target, ignoreCase = true)) {
+                previousSecondary
+            } else {
+                defaultSecondaryVersionFor(target, bibleVersions.data)
+            }
+            secondaryVersion = target
+            _selectedVersion.value = nextPrimary
+            swapLoadedChapterStatesIfMatching()
+            if (persist) {
+                ParallelComparisonPrefs.saveSecondaryVersion(target, resolvedBacking)
+            }
+            AnalyticsTracker.track(
+                name = "parallel_versions_auto_swapped",
+                category = "reading",
+                properties = mapOf(
+                    "source" to "secondary_picker",
+                    "primary" to nextPrimary,
+                    "secondary" to target,
+                ),
+            )
+            return true
+        }
+
+        if (!secondaryVersion.equals(target, ignoreCase = true)) {
+            secondaryVersion = target
+            parallelSecondaryChapter = null
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        }
+        if (persist) {
+            ParallelComparisonPrefs.saveSecondaryVersion(target, resolvedBacking)
+        }
+        AnalyticsTracker.track(
+            name = "parallel_secondary_changed",
+            category = "reading",
+            properties = mapOf(
+                "primary" to previousPrimary,
+                "secondary" to target,
+            ),
+        )
+        return false
+    }
+
+    fun swapParallelVersions(
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ): Pair<String, String> {
+        val resolvedBacking = resolveParallelPrefsBacking(backing)
+        val currentPrimary = selectedVersion
+        val currentSecondary = resolvedSecondaryVersion()
+        if (currentPrimary.equals(currentSecondary, ignoreCase = true)) {
+            return currentPrimary to currentSecondary
+        }
+        secondaryVersion = currentPrimary
+        _selectedVersion.value = currentSecondary
+        swapLoadedChapterStatesIfMatching()
+        if (persist) {
+            ParallelComparisonPrefs.saveSecondaryVersion(currentPrimary, resolvedBacking)
+        }
+        AnalyticsTracker.track(
+            name = "parallel_versions_swapped",
+            category = "reading",
+            properties = mapOf(
+                "primary" to currentSecondary,
+                "secondary" to currentPrimary,
+            ),
+        )
+        return currentSecondary to currentPrimary
+    }
+
+    fun updateParallelSplitRatio(
+        ratio: Float,
+        persist: Boolean = false,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        val clamped = ParallelComparisonPrefs.clampSplitRatio(ratio)
+        parallelSplitRatio = clamped
+        if (persist) {
+            ParallelComparisonPrefs.saveSplitRatio(clamped, resolveParallelPrefsBacking(backing))
+        }
+    }
+
+    fun setParallelSyncEnabled(
+        enabled: Boolean,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        parallelSyncEnabled = enabled
+        if (persist) {
+            ParallelComparisonPrefs.saveSyncEnabled(enabled, resolveParallelPrefsBacking(backing))
+        }
+        AnalyticsTracker.track(
+            name = "parallel_sync_toggled",
+            category = "reading",
+            properties = mapOf("enabled" to enabled.toString()),
+        )
+    }
+
+    fun setParallelSecondaryLoading(loading: Boolean, error: String? = null) {
+        parallelSecondaryLoading = loading
+        parallelSecondaryError = error
+    }
+
+    fun updateParallelSecondaryChapter(
+        newChapter: List<BibleChapter>,
+        chapterCount: ChapterCount?,
+        version: String,
+    ) {
+        parallelSecondaryChapter = buildBibleChapterUIState(newChapter, chapterCount, version)
+        parallelSecondaryLoading = false
+        parallelSecondaryError = null
+    }
+
+    fun resolvedQuickPeekVersions(): List<String> =
+        resolveQuickPeekVersions(
+            primaryVersion = selectedVersion,
+            secondaryVersion = resolvedSecondaryVersion(),
+            extraVersion = quickPeekExtraVersion,
+            availableVersions = bibleVersions.data,
+        )
+
+    fun openQuickPeek(
+        bookId: String,
+        chapter: Int,
+        verseNumber: Int,
+        source: String = "verse_tap",
+    ) {
+        if (!CloudSessionManager.parallelComparisonEnabled || bibleVersions.data.size < 2) return
+        val cleanBookId = bookId.trim().uppercase()
+        if (cleanBookId.isEmpty()) return
+        val safeChapter = chapter.coerceAtLeast(1)
+        val safeVerse = verseNumber.coerceAtLeast(1)
+        if (!quickPeekBookId.equals(cleanBookId, ignoreCase = true) || quickPeekChapter != safeChapter) {
+            quickPeekVersionChapters = emptyMap()
+            quickPeekLoadingVersions = emptySet()
+            quickPeekErrors = emptyMap()
+        }
+        quickPeekBookId = cleanBookId
+        quickPeekChapter = safeChapter
+        quickPeekVerseNumber = safeVerse
+        AnalyticsTracker.track(
+            name = "parallel_quick_peek_opened",
+            category = "reading",
+            properties = mapOf(
+                "source" to source,
+                "verse" to safeVerse.toString(),
+                "primary" to selectedVersion,
+                "secondary" to resolvedSecondaryVersion(),
+            ),
+        )
+    }
+
+    fun openQuickPeekForCurrentChapter(source: String = "settings"): Boolean {
+        if (!CloudSessionManager.parallelComparisonEnabled || bibleVersions.data.size < 2) return false
+        val cleanBookId = selectedBook.bookId.trim().uppercase()
+        if (cleanBookId.isEmpty()) return false
+        val chapterNum = bibleChapter?.chapterId
+            ?: selectedChapter.substringAfter('.').toIntOrNull()
+            ?: 1
+        val safeChapter = chapterNum.coerceAtLeast(1)
+        val targetVerse = resolveQuickPeekTargetVerse(
+            highlightedRange = effectiveHighlightRangeForChapter(cleanBookId, safeChapter),
+            centeredVerse = activeReaderCenteredVerse,
+            availableVerses = bibleChapter?.verses.orEmpty(),
+        )
+        openQuickPeek(
+            bookId = cleanBookId,
+            chapter = safeChapter,
+            verseNumber = targetVerse,
+            source = source,
+        )
+        return true
+    }
+
+    fun updateQuickPeekVerse(verseNumber: Int) {
+        if (!isQuickPeekOpen) return
+        quickPeekVerseNumber = verseNumber.coerceAtLeast(1)
+    }
+
+    fun updateQuickPeekExtraVersion(version: String) {
+        val target = normalizedTranslation(version)
+        if (!target.equals(selectedVersion, ignoreCase = true) &&
+            !target.equals(resolvedSecondaryVersion(), ignoreCase = true)
+        ) {
+            quickPeekExtraVersion = target
+        }
+    }
+
+    fun setQuickPeekVersionLoading(
+        version: String,
+        loading: Boolean,
+        error: String? = null,
+    ) {
+        val clean = version.trim().uppercase()
+        if (clean.isEmpty()) return
+        quickPeekLoadingVersions = if (loading) {
+            quickPeekLoadingVersions + clean
+        } else {
+            quickPeekLoadingVersions - clean
+        }
+        quickPeekErrors = if (error != null) {
+            quickPeekErrors + (clean to error)
+        } else {
+            quickPeekErrors - clean
+        }
+    }
+
+    fun updateQuickPeekVersionChapter(
+        version: String,
+        chapterState: BibleChapterUIState,
+    ) {
+        val clean = version.trim().uppercase()
+        if (clean.isEmpty()) return
+        quickPeekVersionChapters = quickPeekVersionChapters + (clean to chapterState)
+        quickPeekLoadingVersions = quickPeekLoadingVersions - clean
+        quickPeekErrors = quickPeekErrors - clean
+    }
+
+    fun closeQuickPeek() {
+        quickPeekVerseNumber = null
+        quickPeekBookId = null
+        quickPeekChapter = null
+        quickPeekLoadingVersions = emptySet()
+        quickPeekErrors = emptyMap()
+    }
+
+    fun resetParallelStateForTesting() {
+        parallelEnabled = false
+        secondaryVersion = ""
+        parallelSplitRatio = PARALLEL_SPLIT_RATIO_DEFAULT
+        parallelSyncEnabled = true
+        parallelSecondaryChapter = null
+        parallelSecondaryLoading = false
+        parallelSecondaryError = null
+        parallelAudioVersion = null
+        parallelPrefsBackingOverrideForTesting = null
+        activeReaderCenteredVerse = null
+        quickPeekExtraVersion = ""
+        quickPeekVersionChapters = emptyMap()
+        closeQuickPeek()
+    }
+
+    private fun swapLoadedChapterStatesIfMatching() {
+        val primaryLoaded = bibleChapter
+        val secondaryLoaded = parallelSecondaryChapter
+        if (primaryLoaded != null &&
+            secondaryLoaded != null &&
+            primaryLoaded.bookId == secondaryLoaded.bookId &&
+            primaryLoaded.chapterId == secondaryLoaded.chapterId &&
+            primaryLoaded.text != null &&
+            secondaryLoaded.text != null
+        ) {
+            bibleChapter = secondaryLoaded.copy(chapterList = primaryLoaded.chapterList ?: secondaryLoaded.chapterList)
+            parallelSecondaryChapter = primaryLoaded
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        } else {
+            parallelSecondaryChapter = null
+            parallelSecondaryError = null
+        }
     }
 
     private var _selectedVersion: MutableState<String> = mutableStateOf("")
@@ -535,7 +952,21 @@ internal object BibleState {
 
     internal fun updateSelectedVersion(version: String? = null) {
         Napier.v("updateSelectedVersion: $version", tag = "AP8243")
-        _selectedVersion.value = normalizedTranslation(version ?: selectedVersion)
+        val previousPrimary = _selectedVersion.value.ifBlank { selectedVersion }
+        val target = normalizedTranslation(version ?: previousPrimary)
+        if (parallelEnabled && target.equals(resolvedSecondaryVersion(), ignoreCase = true)) {
+            val candidate = if (!previousPrimary.equals(target, ignoreCase = true) && previousPrimary.isNotBlank()) {
+                normalizedTranslation(previousPrimary)
+            } else {
+                defaultSecondaryVersionFor(target, bibleVersions.data)
+            }
+            if (!candidate.equals(target, ignoreCase = true)) {
+                secondaryVersion = candidate
+                ParallelComparisonPrefs.saveSecondaryVersion(candidate, resolveParallelPrefsBacking(null))
+                swapLoadedChapterStatesIfMatching()
+            }
+        }
+        _selectedVersion.value = target
     }
 
     var bibleBooks by mutableStateOf(BibleBooksResponse())
@@ -581,6 +1012,13 @@ internal object BibleState {
         ) {
             clearHighlightedVerse()
         }
+        if (isQuickPeekOpen &&
+            (!quickPeekBookId.equals(selectedBook.bookId, ignoreCase = true) ||
+                (resolvedChapterNum != null && quickPeekChapter != resolvedChapterNum))
+        ) {
+            closeQuickPeek()
+            activeReaderCenteredVerse = null
+        }
         selectedChapter = resolved
         if (!showHomePage && !showSermonCompanion && !showReadingPlans && !showBiblicalShorts) {
             recordBrowsedSermonChapter(selectedBook, resolvedChapterNum ?: 1)
@@ -612,6 +1050,10 @@ internal object BibleState {
             ) {
                 clearHighlightedVerse()
             }
+            if (isQuickPeekOpen && !quickPeekBookId.equals(newBook.bookId, ignoreCase = true)) {
+                closeQuickPeek()
+            }
+            activeReaderCenteredVerse = null
         }
         selectedBook = newBook
     }
@@ -631,6 +1073,8 @@ internal object BibleState {
     internal fun restoreReadingLocation(book: BookData, chapter: Int, fromHomeDailyVerse: Boolean = false) {
         // Explicit navigation jumps (home/history/deep links/Shorts Read Now) always start in scripture view
         GeminiModel.cancelPendingSummary(preserveShowSummary = false)
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         updateSelectedBook(book)
         dailyVerseSwipeOrigin = if (fromHomeDailyVerse) book.bookId to chapter else null
         updateSelectedChapter("${book.bookId}.$chapter")
@@ -645,6 +1089,16 @@ internal object BibleState {
                 chapterList = book.chapterListBookData.orEmpty().mapNotNull { it.number?.toLongOrNull() },
             )
         }
+        val loadedSecondary = parallelSecondaryChapter
+        if (loadedSecondary != null &&
+            (loadedSecondary.bookId != bookId ||
+                loadedSecondary.chapterId != chapter ||
+                !loadedSecondary.version.equals(resolvedSecondaryVersion(), ignoreCase = true))
+        ) {
+            parallelSecondaryChapter = null
+            parallelSecondaryLoading = false
+            parallelSecondaryError = null
+        }
         showHomePage = false
         navigationGeneration += 1
         DebugLog.d("Nav", "open_reader", "book" to book.bookId, "chapter" to chapter, "version" to selectedVersion)
@@ -653,6 +1107,11 @@ internal object BibleState {
 
     internal fun discardReadingLocation() {
         bibleChapter = BibleChapterUIState()
+        parallelSecondaryChapter = null
+        parallelSecondaryLoading = false
+        parallelSecondaryError = null
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         clearPendingTargetVerse()
         clearHighlightedVerse()
         GeminiModel.cancelPendingSummary()
@@ -667,15 +1126,23 @@ internal object BibleState {
         chapterCount: ChapterCount?,
         version: String,
     ) {
+        bibleChapter = buildBibleChapterUIState(newChapter, chapterCount, version)
+    }
+
+    internal fun buildBibleChapterUIState(
+        newChapter: List<BibleChapter>,
+        chapterCount: ChapterCount?,
+        version: String,
+    ): BibleChapterUIState? {
         val cleanVerses = newChapter.filter { verse ->
             val cleanText = verse.t?.trim().orEmpty()
             cleanText.isNotEmpty() && cleanText != "[]"
         }
-        bibleChapter = cleanVerses.firstOrNull()?.b?.toInt()?.let { bookId ->
+        return cleanVerses.firstOrNull()?.b?.toIntOrNull()?.let { bookId ->
             BibleChapterUIState(
                 id = cleanVerses.firstOrNull()?.id,
                 bookId = bookId,
-                chapterId = cleanVerses.firstOrNull()?.c?.toInt(),
+                chapterId = cleanVerses.firstOrNull()?.c?.toIntOrNull(),
                 text = if (version.uppercase() == "SVD") {
                     cleanVerses.joinToString("\n") { "${it.v} ${it.t}" }
                 } else {
@@ -975,6 +1442,8 @@ internal object BibleState {
         showSermonCompanion = false
         openSermonRecorderOnEntry = false
         selectedSermonIdOnEntry = null
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -999,6 +1468,8 @@ internal object BibleState {
         showSermonCompanion = false
         openSermonRecorderOnEntry = false
         selectedSermonIdOnEntry = null
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         clearHighlightedVerse()
         clearPendingTargetVerse()
         showBiblicalShorts = false
@@ -1009,6 +1480,8 @@ internal object BibleState {
 
     internal fun navigateBackFromReader() {
         GeminiModel.cancelPendingSummary()
+        closeQuickPeek()
+        activeReaderCenteredVerse = null
         if (returnToShortsOnBack) {
             returnToShortsOnBack = false
             clearHighlightedVerse()

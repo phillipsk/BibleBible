@@ -61,6 +61,7 @@ import data.plans.ReadingPlanRepository
 import email.kevinphillips.biblebible.isDesktopPlatform
 import org.jetbrains.compose.resources.Font
 import ui.configs.VersionAttributionFooter
+import ui.parallel.resolveTappedVerseNumber
 import ui.plans.PlanReaderReflectionCard
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -81,6 +82,7 @@ internal fun BibleScriptures(
     pendingVersionRestore: PendingVersionScrollRestore? = null,
     onVersionRestoreConsumed: (Long) -> Unit = {},
     onCenteredAnchorChanged: (CenteredReadingAnchor) -> Unit = {},
+    onVerseTap: ((Int) -> Unit)? = null,
 ) {
     var previousFontSize by remember {
         mutableStateOf(
@@ -98,6 +100,7 @@ internal fun BibleScriptures(
     val latestViewportSize by rememberUpdatedState(viewportSize)
     val latestOnVersionRestoreConsumed by rememberUpdatedState(onVersionRestoreConsumed)
     val latestOnCenteredAnchorChanged by rememberUpdatedState(onCenteredAnchorChanged)
+    val latestOnVerseTap by rememberUpdatedState(onVerseTap)
     readingState.contentInset = with(LocalDensity.current) { 12.dp.roundToPx() }
 
     val layoutStyle = CloudSessionManager.readerLayoutStyle
@@ -349,16 +352,18 @@ internal fun BibleScriptures(
     LaunchedEffect(
         textLayout,
         viewportSize,
+        scrollState.maxValue,
         renderedContent,
         BibleState.pendingTargetVerse,
         BibleState.pendingTargetBookId,
         BibleState.pendingTargetChapter,
+        BibleState.navigationGeneration,
     ) {
         val targetVerse = BibleState.pendingTargetVerse ?: return@LaunchedEffect
         val targetBookId = BibleState.pendingTargetBookId ?: return@LaunchedEffect
         val targetChapter = BibleState.pendingTargetChapter ?: return@LaunchedEffect
         val layout = textLayout ?: return@LaunchedEffect
-        if (viewportSize.height <= 0) return@LaunchedEffect
+        if (viewportSize.height <= 0 || scrollState.maxValue == Int.MAX_VALUE) return@LaunchedEffect
         val renderedText = renderedContent?.text ?: return@LaunchedEffect
         if (renderedText.isBlank()) return@LaunchedEffect
         if (!BibleState.selectedBook.bookId.equals(targetBookId, ignoreCase = true) ||
@@ -395,6 +400,7 @@ internal fun BibleScriptures(
                 readingState.contentInset
             readingState.jumpToOffset(startIdx)
             withFrameNanos { }
+            if (scrollState.maxValue == Int.MAX_VALUE) return@LaunchedEffect
             val centeredScroll = (verseMidY - viewportSize.height / 2f)
                 .roundToInt()
                 .coerceIn(0, scrollState.maxValue)
@@ -421,6 +427,43 @@ internal fun BibleScriptures(
         contentAlignment = Alignment.TopCenter,
     ) {
         val windowMetrics = computeAdaptiveWindowMetrics(maxWidth, maxHeight)
+
+        val performDoubleTapZoom = {
+            val largeFontSize = 30f
+            val fallbackNormalSize = CloudSessionManager.readerDefaultFontSizeSp
+            val nextSize = if (currentFontSize >= 29.5f) {
+                previousFontSize.takeIf { it < 29.5f } ?: fallbackNormalSize
+            } else {
+                previousFontSize = currentFontSize
+                largeFontSize
+            }
+            if (nextSize != currentFontSize) {
+                val layout = latestTextLayout
+                val viewport = latestViewportSize
+                val state = latestReadingState
+                val scroll = latestScrollState
+                val centered = if (layout != null && viewport.height > 0) {
+                    captureCenteredReadingAnchor(
+                        scrollOffset = scroll.value,
+                        maxScroll = scroll.maxValue,
+                        viewportHeight = viewport.height,
+                        contentInset = state.contentInset,
+                        textLayout = layout,
+                        verseRanges = latestRenderedContent?.verseRanges.orEmpty(),
+                    )
+                } else {
+                    null
+                }
+                state.beginCenteredFontChange(centered)
+            }
+            AnalyticsTracker.track(
+                "scripture_double_tap_zoom",
+                "preferences",
+                mapOf("fontSize" to nextSize.toInt().toString()),
+            )
+            changeFontSize(nextSize)
+            notifyFontGestureUsed()
+        }
 
         Column(
             modifier = Modifier
@@ -472,42 +515,7 @@ internal fun BibleScriptures(
                     }
                 }
                 .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = {
-                        val largeFontSize = 30f
-                        val fallbackNormalSize = CloudSessionManager.readerDefaultFontSizeSp
-                        val nextSize = if (currentFontSize >= 29.5f) {
-                            previousFontSize.takeIf { it < 29.5f } ?: fallbackNormalSize
-                        } else {
-                            previousFontSize = currentFontSize
-                            largeFontSize
-                        }
-                        if (nextSize != currentFontSize) {
-                            val layout = latestTextLayout
-                            val viewport = latestViewportSize
-                            val state = latestReadingState
-                            val scroll = latestScrollState
-                            val centered = if (layout != null && viewport.height > 0) {
-                                captureCenteredReadingAnchor(
-                                    scrollOffset = scroll.value,
-                                    maxScroll = scroll.maxValue,
-                                    viewportHeight = viewport.height,
-                                    contentInset = state.contentInset,
-                                    textLayout = layout,
-                                    verseRanges = latestRenderedContent?.verseRanges.orEmpty(),
-                                )
-                            } else {
-                                null
-                            }
-                            state.beginCenteredFontChange(centered)
-                        }
-                        AnalyticsTracker.track(
-                            "scripture_double_tap_zoom",
-                            "preferences",
-                            mapOf("fontSize" to nextSize.toInt().toString()),
-                        )
-                        changeFontSize(nextSize)
-                        notifyFontGestureUsed()
-                    })
+                    detectTapGestures(onDoubleTap = { performDoubleTapZoom() })
                 }
         ) {
             renderedContent?.let { content ->
@@ -532,6 +540,26 @@ internal fun BibleScriptures(
                         .align(Alignment.CenterHorizontally)
                         .widthIn(max = windowMetrics.maxReadingWidth)
                         .fillMaxWidth()
+                        .then(
+                            if (onVerseTap != null) {
+                                Modifier.pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onTap = { tapOffset ->
+                                            resolveTappedVerseNumber(
+                                                tapOffset = tapOffset,
+                                                textLayout = latestTextLayout,
+                                                verseRanges = latestRenderedContent?.verseRanges.orEmpty(),
+                                            )?.let { tappedVerse ->
+                                                latestOnVerseTap?.invoke(tappedVerse)
+                                            }
+                                        },
+                                        onDoubleTap = { performDoubleTapZoom() },
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .testTag("ScriptureText"),
                     onTextLayout = { result ->
                         if (!sameTextGeometry(textLayout, result)) {

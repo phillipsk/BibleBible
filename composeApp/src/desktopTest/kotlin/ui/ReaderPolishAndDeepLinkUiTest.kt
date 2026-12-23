@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -441,11 +442,63 @@ class ReaderPolishAndDeepLinkUiTest {
         onNodeWithText("Pinch to zoom").assertIsDisplayed()
         onNodeWithText("Double-tap text").assertIsDisplayed()
 
-        onNodeWithTag("reader_tutorial_dismiss_btn").performClick()
+        onNodeWithTag("reader_tutorial_dismiss_btn")
+            .assertHeightIsAtLeast(40.dp)
+            .performClick()
         mainClock.advanceTimeBy(300)
         waitForIdle()
 
         runOnIdle { assertEquals(1, dismissedCount) }
+        onNodeWithTag("reader_gesture_tutorial_card").assertDoesNotExist()
+    }
+
+    @Test
+    fun readerGestureTutorialCardIsSuppressedWhenRecordingOrPlaybackBarIsActive() = runComposeUiTest {
+        val deutBook = BookData(
+            id = "DEU",
+            name = "Deuteronomy",
+            chapters = (1..3).map { ch ->
+                Chapter(name = "DEU.$ch", bookId = "DEU", number = ch.toString(), position = ch)
+            },
+        )
+        BibleState.updateSelectedBook(deutBook)
+
+        setContent {
+            BibleBibleTheme {
+                Box(modifier = Modifier.size(412.dp, 860.dp)) {
+                    BibleScripturesPager(
+                        chapters = BibleChapterUIState(
+                            bookId = 5,
+                            chapterId = 2,
+                            chapterList = listOf(1, 2, 3),
+                            version = "KJV",
+                            text = "[1] Then we turned, and took our journey into the wilderness.",
+                            verses = listOf(
+                                BibleChapter(
+                                    id = "1",
+                                    b = "5",
+                                    c = "2",
+                                    v = "1",
+                                    t = "Then we turned, and took our journey into the wilderness.",
+                                )
+                            ),
+                        ),
+                        bibleVersion = "KJV",
+                        selectedBook = deutBook,
+                        isAISummaryLoading = false,
+                        showAISummary = false,
+                        bottomSheetScaffoldState = rememberBottomSheetScaffoldState(
+                            bottomSheetState = rememberBottomSheetState(BottomSheetValue.Collapsed)
+                        ),
+                        loadChapter = { _, _, _, _ -> },
+                        initialShowGestureTutorial = true,
+                        suppressGestureTutorial = true,
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
         onNodeWithTag("reader_gesture_tutorial_card").assertDoesNotExist()
     }
     @Test

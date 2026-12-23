@@ -27,8 +27,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,8 +40,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -93,6 +99,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -381,6 +388,11 @@ internal fun BibleHomeScreen(
             BibleState.exitReadingPlansToHome()
         }
     }
+    LaunchedEffect(flags.parallelComparisonEnabled) {
+        if (!flags.parallelComparisonEnabled && BibleState.parallelEnabled) {
+            BibleState.setParallelEnabled(false, persist = false)
+        }
+    }
     LaunchedEffect(flags.sermonCompanionEnabled) {
         if (!flags.sermonCompanionEnabled && BibleState.showSermonCompanion) {
             BibleState.exitSermonCompanionToHome()
@@ -577,6 +589,8 @@ internal fun BibleHomeScreen(
                                     isAISummaryLoading = GeminiModel.isLoading,
                                     showAISummary = GeminiModel.showSummary,
                                     bottomSheetScaffoldState = localScaffoldState,
+                                    suppressGestureTutorial = (SermonRecordingController.isRecording && !BibleState.showSermonCompanion) ||
+                                        (SermonAudioPlaybackController.hasActiveSession && !BibleState.showSermonCompanion && !BibleState.showBiblicalShorts),
                                     homeBackSwipe = homeBackSwipe.takeIf {
                                         !isBottomSheetExpanded && (animateHomeRightSwipe || BibleState.hasDailyVerseSwipeOrigin)
                                     },
@@ -974,8 +988,11 @@ internal fun BibleBookList(
     }
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val layoutDirection = LocalLayoutDirection.current
+    val horizontalSafeInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    val safeStartPadding = horizontalSafeInsets.calculateStartPadding(layoutDirection)
+    val safeEndPadding = horizontalSafeInsets.calculateEndPadding(layoutDirection)
     val effectiveBottomPadding = maxOf(20.dp + navBarBottomPadding, imeBottomPadding + 28.dp)
-    val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
@@ -1015,10 +1032,10 @@ internal fun BibleBookList(
 
                 LaunchedEffect(BibleState.isInlineSearchFocused, header != null) {
                     if (header != null && BibleState.isInlineSearchFocused) {
-                        val anchorOffsetPx = -with(density) { (maxHeight * 0.14f).roundToPx() }
+                        // Align "Study the Word" cleanly beneath the floating header instead of parking a banner under it.
                         lazyGridState.animateScrollToItem(
-                            index = 2,
-                            scrollOffset = anchorOffsetPx,
+                            index = 1,
+                            scrollOffset = 0,
                         )
                     }
                 }
@@ -1027,8 +1044,8 @@ internal fun BibleBookList(
                     state = lazyGridState,
                     columns = GridCells.Fixed(columnsCount),
                     contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
+                        start = 12.dp + safeStartPadding,
+                        end = 12.dp + safeEndPadding,
                         top = 12.dp + topChromePadding,
                         bottom = effectiveBottomPadding,
                     ),

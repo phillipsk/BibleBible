@@ -117,6 +117,7 @@ internal data class CloudFeatureFlagsDto(
     @SerialName("onDeviceAiEnabled") val onDeviceAiEnabled: Boolean = true,
     @SerialName("cloudSearchAiFallbackEnabled") val cloudSearchAiFallbackEnabled: Boolean = true,
     @SerialName("homePlansLayout") val homePlansLayout: String = "adaptive",
+    @SerialName("parallelComparisonEnabled") val parallelComparisonEnabled: Boolean = true,
     @SerialName("sermonCompanionEnabled") val sermonCompanionEnabled: Boolean = true,
     @SerialName("homeSundayBannerEnabled") val homeSundayBannerEnabled: Boolean = true,
     @SerialName("homeBlendLayout") val homeBlendLayout: String = "blend_1",
@@ -298,6 +299,9 @@ internal object CloudSessionManager {
             .lowercase()
             .takeIf { it in validHomePlansLayouts }
             ?: "adaptive"
+
+    val parallelComparisonEnabled: Boolean
+        get() = featureFlags.parallelComparisonEnabled
 
     val sermonCompanionEnabled: Boolean
         get() = featureFlags.sermonCompanionEnabled

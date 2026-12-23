@@ -93,3 +93,19 @@
 - **Curated 7-Version Catalog**: `NIV` (API.Bible text + direct audio *The Listener's Bible* by Max McLean), `NKJV` (API.Bible text), `BSB` (HelloAO text + CC0 audio by Barry Hays), `KJV`, `BBE`, with `RV1909` (Spanish) and `SVD` (Arabic) pinned last (`WEB` retired to backend `LEGACY_COMPAT_VERSIONS`).
 - **Option A Reader Top Bar & Audio Player**: Added horizontal edge-faded `TopBarVersionRail` left of `AISummaryTopBar` in `ChapterTopBar.kt` alongside adaptive `TopBarTitle` sizing, plus lazy-fetch streaming `ChapterAudioMiniBar` (`Media3 ExoPlayer` on Android, `AVPlayer` with `AVAudioSessionCategoryPlayback` on iOS).
 - **Tiered Compliance & Cache (`Schema.version = 14L`)**: Added `BibleVerses.expires_at` (`13.sqm`), per-version `VersionCachePolicy` (`PUBLIC_DOMAIN_OFFLINE`, `LICENSED_API_BIBLE` `450`-verse cap & 14d TTL, `ESV_STRICT_MEMORY`), `401` session refresh retry, expandable chapter footnotes, clickable publisher + `https://api.bible` Starter attribution links, and `isActiveVersionAiTextAllowed()` guardrails.
+
+## Release 3.2 Update: Parallel Bible Version Comparison MVP
+- **Layouts & Gestures (`ui/parallel/ParallelScripturesView.kt`, `ParallelScrollSync.kt`)**:
+  - Compact phones (`< 600dp`): Mode A top and bottom split panes with independent `Primary` and `Comparison` headers, draggable gold divider clamped to `0.25f` to `0.75f` (default `0.50f`), `Sync: On / Off` toggle, `Swap` action, and bidirectional verse-anchor scroll sync (`extractVerseLineTops` + `computeSyncedScrollOffset` with ratio fallback and `ParallelScrollSyncCoordinator` feedback-loop prevention).
+  - Tablets and wide screens (`>= 600dp`): Automatically switches via `BoxWithConstraints` to Mode C side-by-side 2-column grid aligned by ordinal verse number (`alignParallelVerses`), rendering calm omitted-verse markers for `BBE` placeholders.
+- **Top Bar, Bottom Sheet, & Persistence (`ChapterTopBar.kt`, `BottomSheetConfigView.kt`, `ParallelComparisonPrefs.kt`)**:
+  - Added compact split-pane toggle beside `TopBarVersionRail` and `AISummaryTopBar`; active Parallel Mode swaps the rail to a tappable `Primary | Secondary ⇄` pair chip dropdown with auto-swap when selecting the same version in either slot.
+  - Added Parallel Comparison switch, secondary picker, swap button, and sync toggle inside `BottomSheetConfigView.kt`.
+  - Persisted `enabled`, `secondaryVersion`, `splitRatio`, and `syncEnabled` in `ParallelComparisonPrefs` via `ShortsPrefsBacking` (`Schema.version` untouched at `14L`).
+- **Concurrent Fetching, Licensing, Audio, RTL, & Kill Switch**:
+  - Added `fetchSecondaryBibleChapter` and `fetchParallelChapter` in `BibleRepository.kt` with `sqliteWriteMutex` serialization while preserving per-version `VersionCachePolicy`, `401` session token refresh, and zero speculative prefetch for licensed versions.
+  - Added cost-smart secondary defaults (`NIV`/`NKJV` -> `KJV`, `KJV` -> `BSB`), combined `Chapter Notes` (`combineParallelFootnotes`), `DualVersionAttributionFooter`, `ChapterAudioMiniBar` dual-audio version switcher (`NIV` / `BSB`), per-pane/cell `SVD` RTL isolation, `PlanReaderReflectionCard` dual `isParallelAiTextAllowed()` guard, and `parallelComparisonEnabled` remote kill switch (`biblebible-api-00033-nwd`, private backend commit `f94637c`).
+- **Verified Results**:
+  - `cd backend && npm test`: **62 tests, 0 failed, 0 skipped**.
+  - `python3 tools/verify_no_client_secrets.py`: **311 files scanned, 0 leaks found**.
+  - `./gradlew :composeApp:desktopTest :composeApp:testAndroidHostTest :composeApp:compileKotlinIosArm64 :androidApp:assembleDebug`: `desktopTest` **180 tests, 0 failed, 0 skipped**; `testAndroidHostTest` **117 tests, 0 failed, 0 skipped**; `compileKotlinIosArm64` and `assembleDebug` **BUILD SUCCESSFUL**.

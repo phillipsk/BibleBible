@@ -87,7 +87,7 @@ internal actual object OnDeviceAiAssistant {
         val prompt = buildString {
             append("Write one calm, practical reflection sentence grounded strictly in this passage (")
             append(reference)
-            append("). Never invent other Bible verses or use em-dashes or double hyphens. Passage: ")
+            append("). Do not speak as God, Jesus, the Holy Spirit, or a pastor, do not rewrite the passage as a new translation, and never invent other Bible verses or use em-dashes or double hyphens. Passage: ")
             append(cleanExcerpt)
         }
 

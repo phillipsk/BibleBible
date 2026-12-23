@@ -58,7 +58,7 @@ enum FoundationModelsBridge {
                                 return
                             }
                             let session = LanguageModelSession(
-                                instructions: "Write one calm, practical reflection sentence grounded strictly in the supplied passage. Never invent other verses or use em-dashes or double hyphens."
+                                instructions: "Write one calm, practical reflection sentence grounded strictly in the supplied passage. Do not speak as God, Jesus, the Holy Spirit, or a pastor, do not rewrite the passage as a new translation, and never invent other verses or use em-dashes or double hyphens."
                             )
                             let prompt = "Passage (\(reference)): \(excerpt)"
                             let response = try await session.respond(to: prompt)
