@@ -44,9 +44,17 @@ When completing a significant milestone or preparing to switch conversations:
   ```bash
   python3 tools/verify_no_client_secrets.py
   ```
-- **Cloud Backend Tests** (run inside git-ignored `backend/`):
+- **Store Asset & Icon Hard Fail Gates**:
   ```bash
-  cd backend && npm test
+  python3 tools/verify_store_assets.py
+  ```
+- **Unified Bounded Pre-PR Gate Runner** (secrets, store assets, backend tests, offline Gemini evals, contract fixture parity; add `--with-gradle` for KMP tests):
+  ```bash
+  python3 tools/bounded_gate_check.py
+  ```
+- **Cloud Backend Tests & Offline Eval** (run inside git-ignored `backend/`):
+  ```bash
+  cd backend && npm test && npm run eval:offline
   ```
 - **Mobile Store Builds & Assets**: Follow [docs/mobile-test-release.md](docs/mobile-test-release.md) and `.github/workflows/mobile-test-release.yml` to publish Android (`internal` track) and iOS (`TestFlight`) test builds before Managed Publishing / Manual Release submission, and verify all icons, screenshots, trailers, and previews against [docs/STORE_ASSET_RUBRIC_4_0.md](docs/STORE_ASSET_RUBRIC_4_0.md).
 - **Release Branch Hold Policy (`release/* -> main`)**: Merge `feature/<release>-*` PRs into their target `release/<x.y>` branch as work completes. Keep `release/<x.y> -> main` PRs **OPEN as Draft / HELD** until that release is approved and shipped to production stores (Google Play and App Store Connect); never merge `release/* -> main` during a general PR cleanup unless the release is explicitly confirmed live.

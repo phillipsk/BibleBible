@@ -1,6 +1,9 @@
 name: Build and test
 
 on:
+  pull_request:
+    branches:
+      - "release/**"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -33,6 +36,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify zero client secrets
         run: python3 tools/verify_no_client_secrets.py
+      - name: Verify store asset and icon gates
+        run: python3 tools/verify_store_assets.py
+      - name: Run store asset gate self-tests
+        run: python3 -m unittest tools/test_verify_store_assets.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -73,6 +80,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify zero client secrets
         run: python3 tools/verify_no_client_secrets.py
+      - name: Verify store asset and icon gates
+        run: python3 tools/verify_store_assets.py
+      - name: Run store asset gate self-tests
+        run: python3 -m unittest tools/test_verify_store_assets.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
