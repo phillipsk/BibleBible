@@ -12,6 +12,10 @@ internal const val SWIPE_HINT_MAX_PER_WEEK = 2
 internal const val SWIPE_HINT_COOLDOWN_MS = 7L * 24L * 60L * 60L * 1000L
 internal const val GESTURE_LEGEND_MAX_PER_DAY = 2
 internal const val SHORTS_AUTO_ADVANCE_AFTER_PLAYS = 2
+internal const val SHORTS_ORDERING_PRIORITY_TIERED_SHUFFLE = "priority_tiered_shuffle"
+internal const val SHORTS_ORDERING_PRIORITY_STRICT_ORDER = "priority_strict_order"
+internal const val SHORTS_ORDERING_BACKEND_ORDER = "backend_order"
+internal const val SHORTS_ORDERING_UNIFORM_SHUFFLE = "uniform_shuffle"
 
 internal interface SeenWordsStore {
     fun getSeenIds(): Set<String>
@@ -186,8 +190,9 @@ internal data class RandomizedDeckResult(
 
 internal object ShortsPlaybackLogic {
     /**
-     * Builds an engagement-aware randomized deck:
-     * 1. Unseen clips in the current cycle always appear first in randomized order.
+     * Builds an engagement-aware deck according to [orderingMode]:
+     * 1. Unseen clips in the current cycle always appear first, ordered by [orderingMode]
+     *    (default: priority tiers descending, shuffled within each equal-priority tier).
      * 2. Seen clips follow, ordered by fewest lifetime views and oldest watch timestamp.
      * 3. Once all clips have been seen at least once in the cycle, signals
      *    [RandomizedDeckResult.cycleResetRequired] and orders repeats by least-watched and
@@ -198,6 +203,7 @@ internal object ShortsPlaybackLogic {
         engagements: Map<String, ShortEngagementRecord>,
         seenIdsFallback: Set<String> = emptySet(),
         resumeShortId: String? = null,
+        orderingMode: String = SHORTS_ORDERING_PRIORITY_TIERED_SHUFFLE,
         random: Random = Random.Default,
     ): RandomizedDeckResult {
         if (shorts.isEmpty()) return RandomizedDeckResult(emptyList(), cycleResetRequired = false)
@@ -230,7 +236,23 @@ internal object ShortsPlaybackLogic {
                 sortedRepeats
             }
         } else {
-            val shuffledUnseen = unseen.shuffled(random)
+            val orderedUnseen = when (orderingMode.trim().lowercase()) {
+                SHORTS_ORDERING_PRIORITY_STRICT_ORDER -> unseen.sortedWith(
+                    compareByDescending<BiblicalShortDto> { it.priority }
+                        .thenBy { it.order }
+                        .thenBy { it.id }
+                )
+                SHORTS_ORDERING_BACKEND_ORDER -> unseen.sortedWith(
+                    compareBy<BiblicalShortDto> { it.order }
+                        .thenBy { it.id }
+                )
+                SHORTS_ORDERING_UNIFORM_SHUFFLE -> unseen.shuffled(random)
+                else -> unseen
+                    .groupBy { it.priority }
+                    .entries
+                    .sortedByDescending { it.key }
+                    .flatMap { (_, tier) -> tier.shuffled(random) }
+            }
             val orderedSeen = shorts
                 .filter { it.id !in unseenIds }
                 .shuffled(random)
@@ -240,7 +262,7 @@ internal object ShortsPlaybackLogic {
                         { engagements[it.id]?.lastWatchedAt ?: 0L },
                     )
                 )
-            shuffledUnseen + orderedSeen
+            orderedUnseen + orderedSeen
         }
 
         val finalDeck = if (!resumeShortId.isNullOrBlank()) {
@@ -264,12 +286,14 @@ internal object ShortsPlaybackLogic {
         shorts: List<BiblicalShortDto>,
         seenIds: Set<String>,
         resumeShortId: String? = null,
+        orderingMode: String = SHORTS_ORDERING_PRIORITY_TIERED_SHUFFLE,
         random: Random = Random.Default,
     ): RandomizedDeckResult = buildPrioritizedDeck(
         shorts = shorts,
         engagements = emptyMap(),
         seenIdsFallback = seenIds,
         resumeShortId = resumeShortId,
+        orderingMode = orderingMode,
         random = random,
     )
 
@@ -364,6 +388,7 @@ internal class ShortsProgressManager(
     fun buildFreshSessionDeck(
         shorts: List<BiblicalShortDto>,
         resumeShortId: String? = null,
+        orderingMode: String = SHORTS_ORDERING_PRIORITY_TIERED_SHUFFLE,
         random: Random = Random.Default,
     ): List<BiblicalShortDto> {
         val engagements = resolvedEngagementStore.getAll()
@@ -373,6 +398,7 @@ internal class ShortsProgressManager(
             engagements = engagements,
             seenIdsFallback = seenIds,
             resumeShortId = resumeShortId,
+            orderingMode = orderingMode,
             random = random,
         )
         if (result.cycleResetRequired) {

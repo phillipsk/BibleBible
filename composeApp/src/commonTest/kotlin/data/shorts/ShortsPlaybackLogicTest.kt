@@ -241,4 +241,77 @@ class ShortsPlaybackLogicTest {
         assertTrue(events.any { it.name == "short_viewed" && it.properties["isManualRevisit"] == "true" })
         assertTrue(events.any { it.name == "short_watch_summary" && it.properties["watchTimeMs"] == "12000" })
     }
+
+    @Test
+    fun priorityTieredShufflePlacesUnseenPromotedClipsFirstAndYieldsOnceSeen() {
+        val base = defaultBiblicalShortsCatalog("")
+        val promotedIds = setOf("promo-1", "promo-2", "promo-3")
+        val catalog = listOf(
+            base[0].copy(id = "promo-1", order = 1, priority = 100),
+            base[1].copy(id = "promo-2", order = 2, priority = 100),
+            base[2].copy(id = "promo-3", order = 3, priority = 100),
+        ) + base.drop(3).mapIndexed { idx, item -> item.copy(order = idx + 4, priority = 0) }
+
+        val firstOrders = (1..20).map { seed ->
+            val deck = ShortsPlaybackLogic.buildPrioritizedDeck(
+                shorts = catalog,
+                engagements = emptyMap(),
+                orderingMode = SHORTS_ORDERING_PRIORITY_TIERED_SHUFFLE,
+                random = Random(seed),
+            ).orderedShorts
+            assertEquals(promotedIds, deck.take(3).map { it.id }.toSet())
+            deck.take(3).map { it.id }
+        }.toSet()
+        assertTrue(firstOrders.size > 1, "Expected shuffling within the equal-priority tier across seeds")
+
+        val engagementsAfterPromotedSeen = promotedIds.associateWith { id ->
+            ShortEngagementRecord(shortId = id, viewCount = 1L, lastWatchedAt = 1000L, cycleSeen = true)
+        }
+        val nextDeck = ShortsPlaybackLogic.buildPrioritizedDeck(
+            shorts = catalog,
+            engagements = engagementsAfterPromotedSeen,
+            orderingMode = SHORTS_ORDERING_PRIORITY_TIERED_SHUFFLE,
+            random = Random(42),
+        ).orderedShorts
+        assertTrue(nextDeck.take(catalog.size - 3).none { it.id in promotedIds })
+        assertEquals(promotedIds, nextDeck.takeLast(3).map { it.id }.toSet())
+    }
+
+    @Test
+    fun orderingModesSupportPriorityStrictBackendOrderAndUniformShuffle() {
+        val base = defaultBiblicalShortsCatalog("").take(5)
+        val catalog = listOf(
+            base[0].copy(id = "low-1", order = 1, priority = 0),
+            base[1].copy(id = "hi-2", order = 3, priority = 100),
+            base[2].copy(id = "hi-1", order = 2, priority = 100),
+            base[3].copy(id = "low-2", order = 4, priority = 0),
+            base[4].copy(id = "mid-1", order = 5, priority = 50),
+        )
+
+        val strictDeck = ShortsPlaybackLogic.buildPrioritizedDeck(
+            shorts = catalog,
+            engagements = emptyMap(),
+            orderingMode = SHORTS_ORDERING_PRIORITY_STRICT_ORDER,
+            random = Random(7),
+        ).orderedShorts
+        assertEquals(listOf("hi-1", "hi-2", "mid-1", "low-1", "low-2"), strictDeck.map { it.id })
+
+        val backendDeck = ShortsPlaybackLogic.buildPrioritizedDeck(
+            shorts = catalog,
+            engagements = emptyMap(),
+            orderingMode = SHORTS_ORDERING_BACKEND_ORDER,
+            random = Random(7),
+        ).orderedShorts
+        assertEquals(listOf("low-1", "hi-1", "hi-2", "low-2", "mid-1"), backendDeck.map { it.id })
+
+        val uniformDeckIds = (1..30).map { seed ->
+            ShortsPlaybackLogic.buildPrioritizedDeck(
+                shorts = catalog,
+                engagements = emptyMap(),
+                orderingMode = SHORTS_ORDERING_UNIFORM_SHUFFLE,
+                random = Random(seed),
+            ).orderedShorts.first().id
+        }.toSet()
+        assertTrue(uniformDeckIds.any { it.startsWith("low-") }, "Uniform shuffle should allow priority 0 clips at index 0")
+    }
 }

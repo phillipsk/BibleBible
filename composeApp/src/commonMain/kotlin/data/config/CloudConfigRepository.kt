@@ -67,6 +67,13 @@ private val validHomePlansLayouts = setOf(
     "twin_cards",
 )
 
+private val validShortsFeedOrderingModes = setOf(
+    "priority_tiered_shuffle",
+    "priority_strict_order",
+    "backend_order",
+    "uniform_shuffle",
+)
+
 private fun parseUsfmSet(rawCsv: String, fallback: Set<String>): Set<String> {
     val parsed = rawCsv.split(",")
         .map { it.trim().uppercase() }
@@ -99,6 +106,10 @@ internal data class CloudFeatureFlagsDto(
     @SerialName("homeSwipeToShortsEnabled") val homeSwipeToShortsEnabled: Boolean = true,
     @SerialName("homeScrollToGenesisEnabled") val homeScrollToGenesisEnabled: Boolean = true,
     @SerialName("shortsAutoAdvanceEnabled") val shortsAutoAdvanceEnabled: Boolean = true,
+    @SerialName("shortsFeedOrderingMode") val shortsFeedOrderingMode: String = "priority_tiered_shuffle",
+    @SerialName("shortsForceRefreshOnOpen") val shortsForceRefreshOnOpen: Boolean = true,
+    @SerialName("shortsWaitForFreshCatalog") val shortsWaitForFreshCatalog: Boolean = true,
+    @SerialName("shortsFreshFetchTimeoutMs") val shortsFreshFetchTimeoutMs: Int = 2500,
     @SerialName("votdNotificationsEnabled") val votdNotificationsEnabled: Boolean = true,
     @SerialName("readerTutorialEnabled") val readerTutorialEnabled: Boolean = true,
     @SerialName("readerTutorialReminderDays") val readerTutorialReminderDays: Int = DEFAULT_TUTORIAL_REMINDER_DAYS,
@@ -273,6 +284,22 @@ internal object CloudSessionManager {
 
     val licenseAttributionNoticesEnabled: Boolean
         get() = featureFlags.licenseAttributionNoticesEnabled
+
+    val shortsFeedOrderingMode: String
+        get() = featureFlags.shortsFeedOrderingMode
+            .trim()
+            .lowercase()
+            .takeIf { it in validShortsFeedOrderingModes }
+            ?: "priority_tiered_shuffle"
+
+    val shortsForceRefreshOnOpen: Boolean
+        get() = featureFlags.shortsForceRefreshOnOpen
+
+    val shortsWaitForFreshCatalog: Boolean
+        get() = featureFlags.shortsWaitForFreshCatalog
+
+    val shortsFreshFetchTimeoutMs: Long
+        get() = featureFlags.shortsFreshFetchTimeoutMs.coerceIn(500, 10_000).toLong()
 
     internal fun overrideGatewayUrlForTesting(url: String?) {
         gatewayUrlOverride = url

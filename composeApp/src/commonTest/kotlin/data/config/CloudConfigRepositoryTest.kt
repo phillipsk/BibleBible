@@ -153,6 +153,10 @@ class CloudConfigRepositoryTest {
         assertEquals("adaptive", CloudSessionManager.homePlansLayout)
         assertTrue(CloudSessionManager.parallelComparisonEnabled)
         assertFalse(CloudSessionManager.licenseAttributionNoticesEnabled)
+        assertEquals("priority_tiered_shuffle", CloudSessionManager.shortsFeedOrderingMode)
+        assertTrue(CloudSessionManager.shortsForceRefreshOnOpen)
+        assertTrue(CloudSessionManager.shortsWaitForFreshCatalog)
+        assertEquals(2500L, CloudSessionManager.shortsFreshFetchTimeoutMs)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -180,6 +184,10 @@ class CloudConfigRepositoryTest {
                     homePlansLayout = "TWIN_CARDS",
                     parallelComparisonEnabled = false,
                     licenseAttributionNoticesEnabled = true,
+                    shortsFeedOrderingMode = "PRIORITY_STRICT_ORDER",
+                    shortsForceRefreshOnOpen = false,
+                    shortsWaitForFreshCatalog = false,
+                    shortsFreshFetchTimeoutMs = 4000,
                 )
             )
         )
@@ -206,6 +214,10 @@ class CloudConfigRepositoryTest {
         assertEquals("twin_cards", CloudSessionManager.homePlansLayout)
         assertFalse(CloudSessionManager.parallelComparisonEnabled)
         assertTrue(CloudSessionManager.licenseAttributionNoticesEnabled)
+        assertEquals("priority_strict_order", CloudSessionManager.shortsFeedOrderingMode)
+        assertFalse(CloudSessionManager.shortsForceRefreshOnOpen)
+        assertFalse(CloudSessionManager.shortsWaitForFreshCatalog)
+        assertEquals(4000L, CloudSessionManager.shortsFreshFetchTimeoutMs)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -221,6 +233,8 @@ class CloudConfigRepositoryTest {
                     readerVerseGapDp = -5,
                     readerDefaultFontSizeSp = 5f,
                     homePlansLayout = "invalid_layout",
+                    shortsFeedOrderingMode = "invalid_mode",
+                    shortsFreshFetchTimeoutMs = 100,
                 )
             )
         )
@@ -235,5 +249,16 @@ class CloudConfigRepositoryTest {
         assertEquals(0, CloudSessionManager.readerVerseGapDp)
         assertEquals(14f, CloudSessionManager.readerDefaultFontSizeSp)
         assertEquals("adaptive", CloudSessionManager.homePlansLayout)
+        assertEquals("priority_tiered_shuffle", CloudSessionManager.shortsFeedOrderingMode)
+        assertEquals(500L, CloudSessionManager.shortsFreshFetchTimeoutMs)
+
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(
+                    shortsFreshFetchTimeoutMs = 50_000,
+                )
+            )
+        )
+        assertEquals(10_000L, CloudSessionManager.shortsFreshFetchTimeoutMs)
     }
 }

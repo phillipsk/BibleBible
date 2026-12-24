@@ -112,5 +112,91 @@ class BiblicalShortsRepositoryTest {
         val shorts = repo.getShorts()
         assertEquals(24, shorts.size)
         assertEquals("01-col3-bond-that-holds", shorts.first().id)
+        assertEquals(null, repo.peekCachedRemoteShorts())
+    }
+
+    @Test
+    fun fallbackResultDoesNotPoisonCacheAndSubsequentFetchRecoversRemoteCatalog() = runTest {
+        val baseCatalog = defaultBiblicalShortsCatalog("https://biblebible.example.run.app")
+        val promoted = baseCatalog.first().copy(
+            id = "tr-01-genesis35-strange-gods",
+            order = 1,
+            priority = 100,
+            publishedAt = "2026-12-23",
+        )
+        var attempts = 0
+        val repo = BiblicalShortsRepository(
+            fetch = {
+                attempts++
+                if (attempts == 1) throw IllegalStateException("Transient network error")
+                BiblicalShortsFeedDto(shorts = listOf(promoted) + baseCatalog)
+            },
+            fallbackProvider = { baseCatalog },
+        )
+
+        val first = repo.getShorts()
+        assertEquals(24, first.size)
+        assertEquals(1, attempts)
+        assertEquals(null, repo.peekCachedRemoteShorts())
+
+        val second = repo.getShorts()
+        assertEquals(25, second.size)
+        assertEquals("tr-01-genesis35-strange-gods", second.first().id)
+        assertEquals(100, second.first().priority)
+        assertEquals("2026-12-23", second.first().publishedAt)
+        assertEquals(2, attempts)
+        assertEquals(25, repo.peekCachedRemoteShorts()?.size)
+    }
+
+    @Test
+    fun forceRefreshUpdatesCachedRemoteCatalogAndKeepsPreviousRemoteOnFailure() = runTest {
+        val json = Json { ignoreUnknownKeys = true }
+        val baseCatalog = defaultBiblicalShortsCatalog("https://biblebible.example.run.app")
+        val initialRemote = baseCatalog.take(2)
+        val promotedRemote = listOf(
+            baseCatalog.last().copy(
+                id = "tr-02-joshua7-every-treasure",
+                order = 1,
+                priority = 100,
+                publishedAt = "2026-12-23",
+            ),
+        ) + initialRemote
+
+        var phase = 0
+        val repo = BiblicalShortsRepository(
+            fetch = {
+                phase++
+                when (phase) {
+                    1 -> BiblicalShortsFeedDto(shorts = initialRemote)
+                    2 -> {
+                        val raw = """
+                            {
+                              "schemaVersion": 1,
+                              "totalCount": 3,
+                              "maxDurationSeconds": 45,
+                              "categories": ["Faith & Courage"],
+                              "shorts": ${json.encodeToString(promotedRemote)}
+                            }
+                        """.trimIndent()
+                        json.decodeFromString<BiblicalShortsFeedDto>(raw)
+                    }
+                    else -> throw IllegalStateException("Offline during refresh")
+                }
+            },
+            fallbackProvider = { baseCatalog },
+        )
+
+        val first = repo.getShorts()
+        assertEquals(2, first.size)
+
+        val refreshed = repo.getShorts(forceRefresh = true)
+        assertEquals(3, refreshed.size)
+        assertEquals("tr-02-joshua7-every-treasure", refreshed.first().id)
+        assertEquals(100, refreshed.first().priority)
+        assertEquals("2026-12-23", refreshed.first().publishedAt)
+
+        val failedRefresh = repo.getShorts(forceRefresh = true)
+        assertEquals(3, failedRefresh.size)
+        assertEquals("tr-02-joshua7-every-treasure", failedRefresh.first().id)
     }
 }
