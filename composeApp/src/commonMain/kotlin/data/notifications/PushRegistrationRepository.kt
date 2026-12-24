@@ -94,6 +94,7 @@ internal object PushRegistrationRepository {
         deviceId: String = AnalyticsTracker.deviceId,
         client: HttpClient = httpClientCloudGateway,
     ): Boolean {
+        if (!CloudSessionManager.pushRegistrationEnabled) return false
         val cleanToken = token.trim()
         if (cleanToken.length < 8) return false
         val baseUrl = CloudSessionManager.configuredGatewayUrl

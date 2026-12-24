@@ -267,7 +267,8 @@ internal object BibleState {
             return explicitStart..(highlightedVerseEnd ?: explicitStart).coerceAtLeast(explicitStart)
         }
         val daily = activeDailyVerseHighlight
-        if (daily != null &&
+        if (CloudSessionManager.votdHighlightEnabled &&
+            daily != null &&
             daily.bookId.equals(bookId, ignoreCase = true) &&
             daily.chapter == chapter
         ) {
@@ -780,7 +781,10 @@ internal object BibleState {
         verseNumber: Int,
         source: String = "verse_tap",
     ) {
-        if (!CloudSessionManager.parallelComparisonEnabled || bibleVersions.data.size < 2) return
+        if (!CloudSessionManager.parallelComparisonEnabled ||
+            !CloudSessionManager.parallelQuickPeekEnabled ||
+            bibleVersions.data.size < 2
+        ) return
         val cleanBookId = bookId.trim().uppercase()
         if (cleanBookId.isEmpty()) return
         val safeChapter = chapter.coerceAtLeast(1)
@@ -806,7 +810,10 @@ internal object BibleState {
     }
 
     fun openQuickPeekForCurrentChapter(source: String = "settings"): Boolean {
-        if (!CloudSessionManager.parallelComparisonEnabled || bibleVersions.data.size < 2) return false
+        if (!CloudSessionManager.parallelComparisonEnabled ||
+            !CloudSessionManager.parallelQuickPeekEnabled ||
+            bibleVersions.data.size < 2
+        ) return false
         val cleanBookId = selectedBook.bookId.trim().uppercase()
         if (cleanBookId.isEmpty()) return false
         val chapterNum = bibleChapter?.chapterId

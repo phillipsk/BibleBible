@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import biblebible.composeapp.generated.resources.BibleBible_ico_iv
 import biblebible.composeapp.generated.resources.Res
+import data.config.CloudSessionManager
 import org.jetbrains.compose.resources.painterResource
 import ui.BibleTheme
 
@@ -37,13 +38,14 @@ internal fun HomeTitle(onClick: () -> Unit) {
             modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(30.dp))
         )
         val colors = BibleTheme.colors
+        val twoTone = CloudSessionManager.homeTitleTwoToneEnabled
         Text(
             modifier = Modifier.padding(start = 6.dp, top = 6.dp),
             text = buildAnnotatedString {
                 withStyle(SpanStyle(color = colors.onTopBar)) {
                     append("Bible")
                 }
-                withStyle(SpanStyle(color = colors.gold)) {
+                withStyle(SpanStyle(color = if (twoTone) colors.gold else colors.onTopBar)) {
                     append("Bible")
                 }
             },

@@ -123,6 +123,22 @@ internal data class CloudFeatureFlagsDto(
     @SerialName("cloudSearchAiFallbackEnabled") val cloudSearchAiFallbackEnabled: Boolean = true,
     @SerialName("homePlansLayout") val homePlansLayout: String = "adaptive",
     @SerialName("parallelComparisonEnabled") val parallelComparisonEnabled: Boolean = true,
+    @SerialName("parallelQuickPeekEnabled") val parallelQuickPeekEnabled: Boolean = true,
+    @SerialName("chapterAudioEnabled") val chapterAudioEnabled: Boolean = true,
+    @SerialName("versionPickerEnabled") val versionPickerEnabled: Boolean = true,
+    @SerialName("readerRow2CollapsibleEnabled") val readerRow2CollapsibleEnabled: Boolean = true,
+    @SerialName("themeSelectorEnabled") val themeSelectorEnabled: Boolean = true,
+    @SerialName("warmLightThemeEnabled") val warmLightThemeEnabled: Boolean = true,
+    @SerialName("translationCreditsEnabled") val translationCreditsEnabled: Boolean = true,
+    @SerialName("chapterFootnotesEnabled") val chapterFootnotesEnabled: Boolean = true,
+    @SerialName("randomBookScrollEnabled") val randomBookScrollEnabled: Boolean = true,
+    @SerialName("readerScrollPreserveEnabled") val readerScrollPreserveEnabled: Boolean = true,
+    @SerialName("homeTitleTwoToneEnabled") val homeTitleTwoToneEnabled: Boolean = true,
+    @SerialName("pushRegistrationEnabled") val pushRegistrationEnabled: Boolean = true,
+    @SerialName("searchQuickPromptsEnabled") val searchQuickPromptsEnabled: Boolean = true,
+    @SerialName("searchAiPillEnabled") val searchAiPillEnabled: Boolean = true,
+    @SerialName("planReflectionCardEnabled") val planReflectionCardEnabled: Boolean = true,
+    @SerialName("votdHighlightEnabled") val votdHighlightEnabled: Boolean = true,
     @SerialName("licenseAttributionNoticesEnabled") val licenseAttributionNoticesEnabled: Boolean = false,
 )
 
@@ -281,6 +297,54 @@ internal object CloudSessionManager {
 
     val parallelComparisonEnabled: Boolean
         get() = featureFlags.parallelComparisonEnabled
+
+    val parallelQuickPeekEnabled: Boolean
+        get() = featureFlags.parallelQuickPeekEnabled
+
+    val chapterAudioEnabled: Boolean
+        get() = featureFlags.chapterAudioEnabled
+
+    val versionPickerEnabled: Boolean
+        get() = featureFlags.versionPickerEnabled
+
+    val readerRow2CollapsibleEnabled: Boolean
+        get() = featureFlags.readerRow2CollapsibleEnabled
+
+    val themeSelectorEnabled: Boolean
+        get() = featureFlags.themeSelectorEnabled
+
+    val warmLightThemeEnabled: Boolean
+        get() = featureFlags.warmLightThemeEnabled
+
+    val translationCreditsEnabled: Boolean
+        get() = featureFlags.translationCreditsEnabled
+
+    val chapterFootnotesEnabled: Boolean
+        get() = featureFlags.chapterFootnotesEnabled
+
+    val randomBookScrollEnabled: Boolean
+        get() = featureFlags.randomBookScrollEnabled
+
+    val readerScrollPreserveEnabled: Boolean
+        get() = featureFlags.readerScrollPreserveEnabled
+
+    val homeTitleTwoToneEnabled: Boolean
+        get() = featureFlags.homeTitleTwoToneEnabled
+
+    val pushRegistrationEnabled: Boolean
+        get() = featureFlags.pushRegistrationEnabled
+
+    val searchQuickPromptsEnabled: Boolean
+        get() = featureFlags.searchQuickPromptsEnabled
+
+    val searchAiPillEnabled: Boolean
+        get() = featureFlags.searchAiPillEnabled
+
+    val planReflectionCardEnabled: Boolean
+        get() = featureFlags.planReflectionCardEnabled
+
+    val votdHighlightEnabled: Boolean
+        get() = featureFlags.votdHighlightEnabled
 
     val licenseAttributionNoticesEnabled: Boolean
         get() = featureFlags.licenseAttributionNoticesEnabled

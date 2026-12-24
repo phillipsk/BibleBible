@@ -109,12 +109,19 @@ internal fun resolveReaderRow2Visibility(
 
 @Composable
 internal fun ObserveReaderRow2Scroll(scrollState: ScrollState) {
+    val collapsibleEnabled = CloudSessionManager.readerRow2CollapsibleEnabled
     val density = LocalDensity.current
     val hideThresholdPx = with(density) { 64.dp.roundToPx() }
     val showAtTopPx = with(density) { 4.dp.roundToPx() }
     var previousOffset by remember(scrollState) { mutableIntStateOf(scrollState.value) }
 
-    LaunchedEffect(scrollState) {
+    LaunchedEffect(scrollState, collapsibleEnabled) {
+        if (!collapsibleEnabled) {
+            if (!BibleState.readerRow2Visible) {
+                BibleState.readerRow2Visible = true
+            }
+            return@LaunchedEffect
+        }
         snapshotFlow { scrollState.value }.collect { offset ->
             val next = resolveReaderRow2Visibility(
                 currentVisible = BibleState.readerRow2Visible,
@@ -156,14 +163,18 @@ internal fun ChapterTopBar(
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val parallelFeatureEnabled = CloudSessionManager.parallelComparisonEnabled &&
             BibleState.bibleVersions.data.size >= 2
+        val quickPeekFeatureEnabled = parallelFeatureEnabled && CloudSessionManager.parallelQuickPeekEnabled
+        val versionPickerEnabled = CloudSessionManager.versionPickerEnabled
+        val translationCreditsEnabled = CloudSessionManager.translationCreditsEnabled
+        val chapterAudioEnabled = CloudSessionManager.chapterAudioEnabled
         val isWideScreen = isParallelWideLayout(maxWidth)
         val isParallelActive = parallelFeatureEnabled && BibleState.isParallelModeActive
-        val isQuickPeekOpen = parallelFeatureEnabled && BibleState.isQuickPeekOpen
+        val isQuickPeekOpen = quickPeekFeatureEnabled && BibleState.isQuickPeekOpen
 
         val onCompareClick: () -> Unit = {
             when {
                 isParallelActive -> BibleState.setParallelEnabled(false)
-                isWideScreen -> BibleState.setParallelEnabled(true)
+                isWideScreen || !quickPeekFeatureEnabled -> BibleState.setParallelEnabled(true)
                 isQuickPeekOpen -> BibleState.closeQuickPeek()
                 else -> BibleState.openQuickPeekForCurrentChapter(source = "top_bar")
             }
@@ -199,14 +210,14 @@ internal fun ChapterTopBar(
                         .height(28.dp)
                         .background(colors.separator),
                 )
-                if (versions.isNotEmpty()) {
+                if (versionPickerEnabled && versions.isNotEmpty()) {
                     VersionPillButton(
                         label = if (isParallelActive) {
                             "${BibleState.selectedVersion.uppercase()} | ${BibleState.resolvedSecondaryVersion()}"
                         } else {
                             BibleState.selectedVersion.uppercase()
                         },
-                        hasAudio = activeVersionMeta?.hasAudio == true,
+                        hasAudio = chapterAudioEnabled && activeVersionMeta?.hasAudio == true,
                         fontSize = scaled.chipSp.sp,
                         isParallel = isParallelActive,
                         onClick = { versionPickerOpen = true },
@@ -263,14 +274,14 @@ internal fun ChapterTopBar(
                             .weight(1f)
                             .padding(end = 4.dp),
                     )
-                    if (versions.isNotEmpty()) {
+                    if (versionPickerEnabled && versions.isNotEmpty()) {
                         VersionPillButton(
                             label = if (isParallelActive) {
                                 "${BibleState.selectedVersion.uppercase()} | ${BibleState.resolvedSecondaryVersion()}"
                             } else {
                                 BibleState.selectedVersion.uppercase()
                             },
-                            hasAudio = activeVersionMeta?.hasAudio == true,
+                            hasAudio = chapterAudioEnabled && activeVersionMeta?.hasAudio == true,
                             fontSize = scaled.chipSp.sp,
                             isParallel = isParallelActive,
                             onClick = { versionPickerOpen = true },
@@ -394,17 +405,19 @@ internal fun ChapterTopBar(
                                         )
                                     }
                                 }
-                                DropdownMenuItem(
-                                    onClick = {
-                                        moreMenuExpanded = false
-                                        versionPickerOpen = true
-                                    },
-                                ) {
-                                    Text(
-                                        text = "Switch Bible Version",
-                                        color = colors.onBackground,
-                                        fontSize = 14.sp,
-                                    )
+                                if (versionPickerEnabled) {
+                                    DropdownMenuItem(
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            versionPickerOpen = true
+                                        },
+                                    ) {
+                                        Text(
+                                            text = "Switch Bible Version",
+                                            color = colors.onBackground,
+                                            fontSize = 14.sp,
+                                        )
+                                    }
                                 }
                                 DropdownMenuItem(
                                     onClick = {
@@ -418,20 +431,22 @@ internal fun ChapterTopBar(
                                         fontSize = 14.sp,
                                     )
                                 }
-                                Divider(color = colors.separator)
-                                DropdownMenuItem(
-                                    onClick = {
-                                        moreMenuExpanded = false
-                                        creditsDialogOpen = true
-                                    },
-                                    modifier = Modifier.testTag("more_menu_credits_item"),
-                                ) {
-                                    Text(
-                                        text = "Translation Credits & Licenses",
-                                        color = colors.gold,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                if (translationCreditsEnabled) {
+                                    Divider(color = colors.separator)
+                                    DropdownMenuItem(
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            creditsDialogOpen = true
+                                        },
+                                        modifier = Modifier.testTag("more_menu_credits_item"),
+                                    ) {
+                                        Text(
+                                            text = "Translation Credits & Licenses",
+                                            color = colors.gold,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -441,7 +456,7 @@ internal fun ChapterTopBar(
         }
     }
 
-    if (versionPickerOpen) {
+    if (versionPickerOpen && CloudSessionManager.versionPickerEnabled) {
         VersionPickerDialog(
             versions = versions,
             selectedVersion = BibleState.selectedVersion,
@@ -483,7 +498,7 @@ internal fun ChapterTopBar(
         )
     }
 
-    if (creditsDialogOpen) {
+    if (creditsDialogOpen && CloudSessionManager.translationCreditsEnabled) {
         TranslationCreditsDialog(onDismiss = { creditsDialogOpen = false })
     }
 }

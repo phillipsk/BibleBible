@@ -70,89 +70,93 @@ internal object GeneratedGatewayContractFixtures {
   "shorts": [
     {
       "order": 1,
-      "id": "01-col3-bond-that-holds",
-      "title": "The Bond That Holds",
+      "id": "c1-09-2co9-toll-booth-faith",
+      "title": "God Is Not a Toll Booth",
       "category": "Grace & Truth",
-      "durationSeconds": 20,
-      "bodyDurationSeconds": 17.69,
+      "durationSeconds": 30,
+      "bodyDurationSeconds": 27.85,
       "promoEndCardSeconds": 2.5,
-      "scene2StartSeconds": 8,
-      "scriptureReference": "Colossians 3:14",
-      "bookId": 51,
-      "bookUsfm": "COL",
-      "chapter": 3,
-      "verse": 14,
-      "keyVerseText": "And above all these things put on charity, which is the bond of perfectness.",
-      "narrative": "Knowledge alone unravels. Steadfast love binds every virtue into one piece.",
-      "lesson": "Let patient charity lead every home and church conversation today.",
-      "accentColorHex": "#8C4A27",
-      "videoUrl": "https://storage.googleapis.com/gen-lang-client-0150678391-biblebible-shorts/review-final-v1/media/01-col3-bond-that-holds.mp4?v=1795471116844",
-      "videoFileName": "01-col3-bond-that-holds.mp4",
+      "scene2StartSeconds": 10,
+      "scriptureReference": "2 Corinthians 9:7",
+      "bookId": 47,
+      "bookUsfm": "2CO",
+      "chapter": 9,
+      "verse": 7,
+      "keyVerseText": "Every man according as he purposeth in his heart, so let him give; not grudgingly, or of necessity: for God loveth a cheerful giver.",
+      "narrative": "Ever hand over a favor smiling outside while quietly keeping a mental receipt? We all do it sometimes. Giving because we feel cornered.",
+      "lesson": "Do one small generous act quietly today with zero mental scoreboard.",
+      "accentColorHex": "#2C5E6B",
+      "priority": 100,
+      "publishedAt": "2026-12-23",
+      "videoUrl": "https://storage.googleapis.com/gen-lang-client-0150678391-biblebible-shorts/shorts/dec23-chunk1c-720p/c1-09-2co9-toll-booth-faith.mp4?v=2026122302",
+      "videoFileName": "c1-09-2co9-toll-booth-faith.mp4",
       "scenes": [
         {
           "index": 1,
           "startSeconds": 0,
-          "endSeconds": 8,
+          "endSeconds": 10,
           "heading": "The Principle",
-          "caption": "Knowledge alone unravels. Steadfast love binds every virtue into one piece."
+          "caption": "Ever hand over a favor smiling outside while quietly keeping a mental receipt? We all do it sometimes. Giving because we feel cornered."
         },
         {
           "index": 2,
-          "startSeconds": 8,
-          "endSeconds": 12,
+          "startSeconds": 10,
+          "endSeconds": 20,
           "heading": "The Scripture",
-          "caption": "Colossians 3:14: \"And above all these things put on charity, which is the bond of perfectness.\""
+          "caption": "2 Corinthians 9:7: \"Every man according as he purposeth in his heart, so let him give; not grudgingly, or of necessity: for God loveth a cheerful giver.\""
         },
         {
           "index": 3,
-          "startSeconds": 12,
-          "endSeconds": 18,
+          "startSeconds": 20,
+          "endSeconds": 28,
           "heading": "Walk It Out",
-          "caption": "Let patient charity lead every home and church conversation today."
+          "caption": "Do one small generous act quietly today with zero mental scoreboard."
         }
       ]
     },
     {
       "order": 2,
-      "id": "02-2ti1-retain-testimony",
-      "title": "Retain the Testimony",
-      "category": "Wisdom & Peace",
-      "durationSeconds": 23,
-      "bodyDurationSeconds": 20.73,
+      "id": "c1-08-luk8-stolen-before-breakfast",
+      "title": "Stolen Before Breakfast Cools",
+      "category": "Faith & Courage",
+      "durationSeconds": 30,
+      "bodyDurationSeconds": 27.73,
       "promoEndCardSeconds": 2.5,
-      "scene2StartSeconds": 9,
-      "scriptureReference": "2 Timothy 1:7",
-      "bookId": 55,
-      "bookUsfm": "2TI",
-      "chapter": 1,
-      "verse": 7,
-      "keyVerseText": "For God hath not given us the spirit of fear; but of power, and of love, and of a sound mind.",
-      "narrative": "A sound mind holds onto peace under pressure without leaking.",
-      "lesson": "Guard your quiet habits so fear never drains your testimony.",
-      "accentColorHex": "#2C5282",
-      "videoUrl": "https://storage.googleapis.com/gen-lang-client-0150678391-biblebible-shorts/review-final-v1/media/02-2ti1-retain-testimony.mp4?v=1795471116844",
-      "videoFileName": "02-2ti1-retain-testimony.mp4",
+      "scene2StartSeconds": 10,
+      "scriptureReference": "Luke 8:12",
+      "bookId": 42,
+      "bookUsfm": "LUK",
+      "chapter": 8,
+      "verse": 12,
+      "keyVerseText": "Those by the way side are they that hear; then cometh the devil, and taketh away the word out of their hearts, lest they should believe and be saved.",
+      "narrative": "Most peace does not leak out during a crisis. It gets swiped five minutes later. One harsh notification. One spiral. Gone.",
+      "lesson": "Keep notifications silenced for twenty minutes right after reading Scripture.",
+      "accentColorHex": "#8C4A27",
+      "priority": 100,
+      "publishedAt": "2026-12-23",
+      "videoUrl": "https://storage.googleapis.com/gen-lang-client-0150678391-biblebible-shorts/shorts/dec23-chunk1c-720p/c1-08-luk8-stolen-before-breakfast.mp4?v=2026122302",
+      "videoFileName": "c1-08-luk8-stolen-before-breakfast.mp4",
       "scenes": [
         {
           "index": 1,
           "startSeconds": 0,
-          "endSeconds": 9,
+          "endSeconds": 10,
           "heading": "The Principle",
-          "caption": "A sound mind holds onto peace under pressure without leaking."
+          "caption": "Most peace does not leak out during a crisis. It gets swiped five minutes later. One harsh notification. One spiral. Gone."
         },
         {
           "index": 2,
-          "startSeconds": 9,
-          "endSeconds": 15,
+          "startSeconds": 10,
+          "endSeconds": 20,
           "heading": "The Scripture",
-          "caption": "2 Timothy 1:7: \"For God hath not given us the spirit of fear; but of power, and of love, and of a sound mind.\""
+          "caption": "Luke 8:12: \"Those by the way side are they that hear; then cometh the devil, and taketh away the word out of their hearts, lest they should believe and be saved.\""
         },
         {
           "index": 3,
-          "startSeconds": 15,
-          "endSeconds": 21,
+          "startSeconds": 20,
+          "endSeconds": 28,
           "heading": "Walk It Out",
-          "caption": "Guard your quiet habits so fear never drains your testimony."
+          "caption": "Keep notifications silenced for twenty minutes right after reading Scripture."
         }
       ]
     }

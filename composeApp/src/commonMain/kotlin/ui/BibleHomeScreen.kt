@@ -357,6 +357,11 @@ internal fun BibleHomeScreen(
             BibleState.setParallelEnabled(false, persist = false)
         }
     }
+    LaunchedEffect(flags.parallelComparisonEnabled, flags.parallelQuickPeekEnabled) {
+        if ((!flags.parallelComparisonEnabled || !flags.parallelQuickPeekEnabled) && BibleState.isQuickPeekOpen) {
+            BibleState.closeQuickPeek()
+        }
+    }
     val exitShorts: () -> Unit = { BibleState.exitBiblicalShortsToHome() }
     val exitReader: () -> Unit = { BibleState.onHomeClick() }
 
@@ -432,19 +437,29 @@ internal fun BibleHomeScreen(
                                         !hasActiveInlineSearch && availableBooks.isNotEmpty() &&
                                         homeGridState.canScrollBackward && !homeGridState.canScrollForward
                                     ) {
-                                        val book = resolvePendingRandomBook() ?: return@verticalEdgeTurns null
+                                        val useRandomBook = flags.randomBookScrollEnabled
+                                        val book = if (useRandomBook) {
+                                            resolvePendingRandomBook() ?: return@verticalEdgeTurns null
+                                        } else {
+                                            availableBooks.firstOrNull { it.bookId.equals("GEN", ignoreCase = true) }
+                                                ?: availableBooks.first()
+                                        }
                                         chapterTurn(book, 1) {
-                                            val record = RandomBookDiscoveryRepository.recordBookOpened(book.bookId)
-                                            stagedRandomBook = null
-                                            AnalyticsTracker.trackBookSelected(book.bookId, book.name ?: book.bookId, "home_grid_end")
-                                            AnalyticsTracker.track(
-                                                "random_book_scroll_opened",
-                                                "navigation",
-                                                mapOf(
-                                                    "bookId" to book.bookId,
-                                                    "openCount" to record.openCount.toString(),
-                                                ),
-                                            )
+                                            if (useRandomBook) {
+                                                val record = RandomBookDiscoveryRepository.recordBookOpened(book.bookId)
+                                                stagedRandomBook = null
+                                                AnalyticsTracker.trackBookSelected(book.bookId, book.name ?: book.bookId, "home_grid_end")
+                                                AnalyticsTracker.track(
+                                                    "random_book_scroll_opened",
+                                                    "navigation",
+                                                    mapOf(
+                                                        "bookId" to book.bookId,
+                                                        "openCount" to record.openCount.toString(),
+                                                    ),
+                                                )
+                                            } else {
+                                                AnalyticsTracker.trackBookSelected(book.bookId, book.name ?: book.bookId, "home_grid_end_genesis")
+                                            }
                                             BibleState.returnToShortsOnBack = false
                                             BibleState.returnToPlansOnBack = false
                                             BibleState.activePlanReading = null
