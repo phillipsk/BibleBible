@@ -756,13 +756,16 @@ private fun ParallelSplitView(
                     footerContent = {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                if (activePlanContext != null && primaryChapter.text != null) {
+                                if (CloudSessionManager.planReflectionCardEnabled &&
+                                    activePlanContext != null &&
+                                    primaryChapter.text != null
+                                ) {
                                     PlanReaderReflectionCard(
                                         context = activePlanContext,
                                         chapterExcerpt = primaryChapter.text.orEmpty().take(1200),
                                     )
                                 }
-                                if (footnotes.isNotEmpty()) {
+                                if (CloudSessionManager.chapterFootnotesEnabled && footnotes.isNotEmpty()) {
                                     ParallelChapterNotesCard(
                                         footnotes = footnotes,
                                         chapterKey = "${primaryChapter.bookId}:${primaryChapter.chapterId}:$primaryVersion:$secondaryVersion",
@@ -1067,7 +1070,10 @@ private fun ParallelColumnsView(
                 )
             }
 
-            if (activePlanContext != null && primaryChapter.text != null) {
+            if (CloudSessionManager.planReflectionCardEnabled &&
+                activePlanContext != null &&
+                primaryChapter.text != null
+            ) {
                 item(key = "parallel_plan_reflection") {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         PlanReaderReflectionCard(
@@ -1078,7 +1084,7 @@ private fun ParallelColumnsView(
                 }
             }
 
-            if (footnotes.isNotEmpty()) {
+            if (CloudSessionManager.chapterFootnotesEnabled && footnotes.isNotEmpty()) {
                 item(key = "parallel_chapter_notes") {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         ParallelChapterNotesCard(

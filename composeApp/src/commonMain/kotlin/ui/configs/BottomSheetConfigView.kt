@@ -198,14 +198,16 @@ internal fun BottomSheetConfigView(
                     onInteraction = { interactionNonce++ },
                 )
             }
-            item(key = "theme_mode_selector") {
-                ThemeModeSelectorRow(
-                    selectedMode = BibleState.themeMode,
-                    onSelectMode = { mode ->
-                        interactionNonce++
-                        BibleState.updateThemeMode(mode)
-                    },
-                )
+            if (CloudSessionManager.themeSelectorEnabled && CloudSessionManager.warmLightThemeEnabled) {
+                item(key = "theme_mode_selector") {
+                    ThemeModeSelectorRow(
+                        selectedMode = BibleState.themeMode,
+                        onSelectMode = { mode ->
+                            interactionNonce++
+                            BibleState.updateThemeMode(mode)
+                        },
+                    )
+                }
             }
             if (VotdNotificationController.isSupported) {
                 item(key = "votd_notifications") {
@@ -345,54 +347,56 @@ internal fun BottomSheetConfigView(
                     }
                 }
             }
-            item(key = "translation_credits_row") {
-                Divider(
-                    color = colors.separator,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.chipBg,
-                    border = BorderStroke(1.dp, colors.borderSubtle),
-                    elevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            interactionNonce++
-                            showCreditsDialog = true
-                        }
-                        .testTag("bottom_sheet_translation_credits_row"),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+            if (CloudSessionManager.translationCreditsEnabled) {
+                item(key = "translation_credits_row") {
+                    Divider(
+                        color = colors.separator,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.chipBg,
+                        border = BorderStroke(1.dp, colors.borderSubtle),
+                        elevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                interactionNonce++
+                                showCreditsDialog = true
+                            }
+                            .testTag("bottom_sheet_translation_credits_row"),
                     ) {
-                        Text(
-                            text = "Translation Credits & Licenses",
-                            color = colors.onSurfaceSoft,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = ">",
-                            color = colors.gold,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 14.dp),
+                        ) {
+                            Text(
+                                text = "Translation Credits & Licenses",
+                                color = colors.onSurfaceSoft,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = ">",
+                                color = colors.gold,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    if (showCreditsDialog) {
+    if (showCreditsDialog && CloudSessionManager.translationCreditsEnabled) {
         TranslationCreditsDialog(onDismiss = { showCreditsDialog = false })
     }
 }
@@ -578,7 +582,10 @@ private fun ParallelComparisonSheetSection(
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .testTag("bottom_sheet_parallel_section"),
     ) {
-        if (!BibleState.showHomePage && BibleState.selectedBook.bookId.isNotBlank()) {
+        if (CloudSessionManager.parallelQuickPeekEnabled &&
+            !BibleState.showHomePage &&
+            BibleState.selectedBook.bookId.isNotBlank()
+        ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = colors.goldSoft,

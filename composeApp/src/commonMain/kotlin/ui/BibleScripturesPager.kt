@@ -108,7 +108,8 @@ internal fun shouldShowChapterAudioBar(
     showAISummary: Boolean,
     sameBook: Boolean,
     hasChapterText: Boolean,
-): Boolean = version?.hasAudio == true && !showAISummary && sameBook && hasChapterText
+    featureEnabled: Boolean = CloudSessionManager.chapterAudioEnabled,
+): Boolean = featureEnabled && version?.hasAudio == true && !showAISummary && sameBook && hasChapterText
 
 internal fun resolveReaderPageMode(
     showAISummary: Boolean,
@@ -155,9 +156,10 @@ internal fun BibleScripturesPager(
     val chapterCount = if (sameBook) chapters.chapterList?.size?.coerceAtLeast(1) ?: 1 else 1
     val parallelFeatureAvailable = CloudSessionManager.parallelComparisonEnabled &&
         BibleState.bibleVersions.data.size >= 2
+    val quickPeekFeatureAvailable = parallelFeatureAvailable && CloudSessionManager.parallelQuickPeekEnabled
     val isParallelActive = parallelFeatureAvailable && BibleState.isParallelModeActive
     val secondaryVersion = BibleState.resolvedSecondaryVersion()
-    val quickPeekVersions = if (parallelFeatureAvailable) {
+    val quickPeekVersions = if (quickPeekFeatureAvailable) {
         BibleState.resolvedQuickPeekVersions()
     } else {
         emptyList()
@@ -311,7 +313,7 @@ internal fun BibleScripturesPager(
             chapters.version,
             BibleState.parallelSecondaryChapter,
         ) {
-            if (!BibleState.isQuickPeekOpen) return@LaunchedEffect
+            if (!quickPeekFeatureAvailable || !BibleState.isQuickPeekOpen) return@LaunchedEffect
             val peekChapter = BibleState.quickPeekChapter ?: return@LaunchedEffect
             if (!BibleState.quickPeekBookId.equals(selectedBook.bookId, ignoreCase = true)) {
                 return@LaunchedEffect
@@ -697,7 +699,7 @@ internal fun BibleScripturesPager(
                                                 loadSecondaryChapter(selectedBook, targetChapter, secondaryVersion)
                                             }
                                         },
-                                        onVerseTap = if (parallelFeatureAvailable) {
+                                        onVerseTap = if (quickPeekFeatureAvailable) {
                                             { tappedVerse ->
                                                 BibleState.openQuickPeek(
                                                     bookId = selectedBook.bookId,
@@ -738,7 +740,7 @@ internal fun BibleScripturesPager(
                                                 )
                                             }
                                         },
-                                        onVerseTap = if (parallelFeatureAvailable) {
+                                        onVerseTap = if (quickPeekFeatureAvailable) {
                                             { tappedVerse ->
                                                 BibleState.openQuickPeek(
                                                     bookId = selectedBook.bookId,
@@ -797,7 +799,7 @@ internal fun BibleScripturesPager(
             val peekVerse = BibleState.quickPeekVerseNumber
             val peekChapter = BibleState.quickPeekChapter
             val currentSettledChapter = (pagerState.settledPage + 1).coerceAtLeast(1)
-            if (parallelFeatureAvailable &&
+            if (quickPeekFeatureAvailable &&
                 !showAISummary &&
                 peekVerse != null &&
                 peekChapter != null &&
@@ -902,7 +904,7 @@ private class VersionSwitchAnchorTracker {
             val previousVersion = lastVersion
             if (previousVersion != null && !previousVersion.equals(bibleVersion, ignoreCase = true)) {
                 lastVersion = bibleVersion
-                if (!showAISummary) {
+                if (!showAISummary && CloudSessionManager.readerScrollPreserveEnabled) {
                     val existingPending = pendingRestore
                     if (existingPending != null &&
                         existingPending.bookId == bookId &&

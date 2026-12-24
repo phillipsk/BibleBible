@@ -1,5 +1,7 @@
 package data.notifications
 
+import data.config.CloudFeatureFlagsDto
+import data.config.CloudRuntimeConfigDto
 import data.config.CloudSessionManager
 import data.createHttpClient
 import data.AppHttpClientConfig
@@ -235,5 +237,55 @@ class PushRegistrationRepositoryTest {
                 hasRemotePushToken = false,
             )
         )
+    }
+
+    @Test
+    fun pushRegistrationFlagSkipsRegisterButAllowsUnregister() = runTest {
+        CloudSessionManager.overrideGatewayUrlForTesting("https://gateway.example.test")
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(pushRegistrationEnabled = false),
+            )
+        )
+        val calledPaths = mutableListOf<String>()
+        val client = createHttpClient(
+            AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost),
+            engine = MockEngine { request ->
+                calledPaths.add(request.url.encodedPath)
+                respond(
+                    """{"status":"unregistered"}""",
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            },
+        )
+        try {
+            assertFalse(
+                PushRegistrationRepository.registerDeviceToken(
+                    token = "ios_token_disabled_1234",
+                    platform = "ios",
+                    isDebugBuild = false,
+                    timezone = "America/New_York",
+                    reminderHour = 7,
+                    reminderMinute = 30,
+                    remindersEnabled = true,
+                    versionId = "KJV",
+                    deviceId = "ios-dev-flag",
+                    client = client,
+                )
+            )
+            assertTrue(calledPaths.isEmpty())
+            assertTrue(
+                PushRegistrationRepository.unregisterDeviceToken(
+                    token = "ios_token_disabled_1234",
+                    platform = "ios",
+                    deviceId = "ios-dev-flag",
+                    client = client,
+                )
+            )
+            assertEquals(listOf("/v1/notifications/unregister"), calledPaths)
+        } finally {
+            client.close()
+        }
     }
 }

@@ -207,7 +207,7 @@ internal fun InlineElasticSearchBox(
                 }
             }
 
-            if (isFocused && query.isBlank()) {
+            if (CloudSessionManager.searchQuickPromptsEnabled && isFocused && query.isBlank()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
@@ -335,7 +335,7 @@ internal fun InlineElasticSearchResults(
             )
         }
 
-        if (searchState.mappedTopics.isNotEmpty() && showTopics) {
+        if (CloudSessionManager.searchAiPillEnabled && searchState.mappedTopics.isNotEmpty() && showTopics) {
             SearchAiRoutingPill(
                 aiSource = searchState.aiSource,
                 providerLabel = searchState.aiProviderLabel,
@@ -729,9 +729,11 @@ internal fun SpotlightSearchScreen(
                 .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 20.dp + navBarBottom),
         ) {
             if (query.trim().isEmpty()) {
-                SpotlightEmptySuggestions(
-                    onPickQuery = { picked -> query = picked },
-                )
+                if (CloudSessionManager.searchQuickPromptsEnabled) {
+                    SpotlightEmptySuggestions(
+                        onPickQuery = { picked -> query = picked },
+                    )
+                }
                 if (CloudSessionManager.searchMasonryTopicsEnabled) {
                     val starterCards = remember { BundledTopicIndex.featuredStarterCards() }
                     StaggeredMasonryWall(
@@ -765,7 +767,7 @@ internal fun SpotlightSearchScreen(
                 val showTopics = (activeFilter == SearchFilterTab.ALL || activeFilter == SearchFilterTab.TOPICS || activeFilter == SearchFilterTab.VERSES) &&
                     CloudSessionManager.searchMasonryTopicsEnabled
 
-                if (searchState.mappedTopics.isNotEmpty() && showTopics) {
+                if (CloudSessionManager.searchAiPillEnabled && searchState.mappedTopics.isNotEmpty() && showTopics) {
                     SearchAiRoutingPill(
                         aiSource = searchState.aiSource,
                         providerLabel = searchState.aiProviderLabel,

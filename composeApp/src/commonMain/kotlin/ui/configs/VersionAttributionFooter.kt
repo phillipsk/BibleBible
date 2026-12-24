@@ -34,6 +34,7 @@ internal fun QuietChapterAttributionLine(
     testTagPrefix: String,
     modifier: Modifier = Modifier,
 ) {
+    if (!CloudSessionManager.translationCreditsEnabled) return
     val distinct = remember(versions) { versions.distinctBy { it.shortChipLabel } }
     if (distinct.isEmpty()) return
     val colors = BibleTheme.colors

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import data.bible.BibleVersion
+import data.config.CloudSessionManager
 import ui.BibleTheme
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -212,10 +213,11 @@ internal fun VersionPickerDialog(
                             ?.takeIf { it.isNotEmpty() }
                             ?.replaceFirstChar { it.uppercase() }
                             ?: "English"
+                        val audioAllowed = CloudSessionManager.chapterAudioEnabled && version.hasAudio
                         val narratorLabel = version.audioNarrator?.trim()?.takeIf { it.isNotEmpty() }
                         val metaParts = buildList {
                             add(languageLabel)
-                            if (version.hasAudio) {
+                            if (audioAllowed) {
                                 add(if (narratorLabel != null) "Audio: $narratorLabel" else "Audio available")
                             }
                             if (!version.aiTextAllowed) {
@@ -284,7 +286,7 @@ internal fun VersionPickerDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (version.hasAudio) {
+                                        if (audioAllowed) {
                                             Box(
                                                 modifier = Modifier
                                                     .size(6.dp)

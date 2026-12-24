@@ -446,7 +446,7 @@ internal fun BibleScriptures(
                 previousFontSize = currentFontSize
                 largeFontSize
             }
-            if (nextSize != currentFontSize) {
+            if (CloudSessionManager.readerScrollPreserveEnabled && nextSize != currentFontSize) {
                 val layout = latestTextLayout
                 val viewport = latestViewportSize
                 val state = latestReadingState
@@ -579,7 +579,7 @@ internal fun BibleScriptures(
                     }
                 )
             }
-            if (activePlanContext != null && chapters.text != null) {
+            if (CloudSessionManager.planReflectionCardEnabled && activePlanContext != null && chapters.text != null) {
                 PlanReaderReflectionCard(
                     context = activePlanContext,
                     chapterExcerpt = chapters.text.orEmpty().take(1200),
@@ -588,12 +588,16 @@ internal fun BibleScriptures(
                         .widthIn(max = windowMetrics.maxReadingWidth),
                 )
             }
-            val footnotes = remember(chapters.verses) {
-                chapters.verses.flatMap { v ->
-                    v.f.mapNotNull { note ->
-                        note.trim().takeIf(String::isNotEmpty)?.let { v.v.orEmpty() to it }
+            val footnotes = if (CloudSessionManager.chapterFootnotesEnabled) {
+                remember(chapters.verses) {
+                    chapters.verses.flatMap { v ->
+                        v.f.mapNotNull { note ->
+                            note.trim().takeIf(String::isNotEmpty)?.let { v.v.orEmpty() to it }
+                        }
                     }
                 }
+            } else {
+                emptyList()
             }
             if (footnotes.isNotEmpty()) {
                 var footnotesExpanded by remember(chapters.bookId, chapters.chapterId, activeVersion) {

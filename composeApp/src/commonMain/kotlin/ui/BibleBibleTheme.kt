@@ -27,6 +27,7 @@ import biblebible.composeapp.generated.resources.nunito_regular
 import biblebible.composeapp.generated.resources.nunito_semibold
 import data.appPrefs.AppThemeMode
 import data.bible.BibleState
+import data.config.CloudSessionManager
 import org.jetbrains.compose.resources.Font
 
 @Immutable
@@ -235,7 +236,8 @@ internal fun BibleBibleTheme(
     themeMode: AppThemeMode = BibleState.themeMode,
     content: @Composable () -> Unit,
 ) {
-    val useDark = when (themeMode) {
+    val effectiveMode = if (CloudSessionManager.warmLightThemeEnabled) themeMode else AppThemeMode.DARK
+    val useDark = when (effectiveMode) {
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
         AppThemeMode.DARK -> true
         AppThemeMode.LIGHT -> false
