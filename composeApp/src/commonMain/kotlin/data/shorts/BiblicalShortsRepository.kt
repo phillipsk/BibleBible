@@ -39,6 +39,8 @@ internal data class BiblicalShortDto(
     @SerialName("narrative") val narrative: String,
     @SerialName("lesson") val lesson: String,
     @SerialName("accentColorHex") val accentColorHex: String = "#3A5F8F",
+    @SerialName("priority") val priority: Int = 0,
+    @SerialName("publishedAt") val publishedAt: String? = null,
     @SerialName("videoUrl") val videoUrl: String = "",
     @SerialName("bodyDurationSeconds") val bodyDurationSeconds: Double? = null,
     @SerialName("promoEndCardSeconds") val promoEndCardSeconds: Double = 0.0,
@@ -666,22 +668,27 @@ internal class BiblicalShortsRepository(
     private val fallbackProvider: () -> List<BiblicalShortDto> = { defaultBiblicalShortsCatalog() },
 ) {
     private val mutex = Mutex()
-    private var cachedShorts: List<BiblicalShortDto>? = null
+    private var cachedRemoteShorts: List<BiblicalShortDto>? = null
+
+    fun peekCachedRemoteShorts(): List<BiblicalShortDto>? = cachedRemoteShorts
 
     suspend fun getShorts(forceRefresh: Boolean = false): List<BiblicalShortDto> = mutex.withLock {
         if (!forceRefresh) {
-            cachedShorts?.let { return@withLock it }
+            cachedRemoteShorts?.let { return@withLock it }
         }
-        val loaded = try {
+        try {
             val remote = fetch()
-            if (remote.shorts.isNotEmpty()) remote.shorts else fallbackProvider()
+            if (remote.shorts.isNotEmpty()) {
+                cachedRemoteShorts = remote.shorts
+                remote.shorts
+            } else {
+                cachedRemoteShorts ?: fallbackProvider()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            fallbackProvider()
+            cachedRemoteShorts ?: fallbackProvider()
         }
-        cachedShorts = loaded
-        loaded
     }
 
     fun filterByCategory(shorts: List<BiblicalShortDto>, category: String): List<BiblicalShortDto> {

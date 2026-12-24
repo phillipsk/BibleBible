@@ -96,11 +96,13 @@ import data.bible.BibleState
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
 import data.shorts.BiblicalShortDto
+import data.shorts.BiblicalShortsRepository
 import data.shorts.ShortsPlaybackLogic
 import data.shorts.ShortsProgressManager
 import data.shorts.biblicalShortsCategories
 import data.shorts.biblicalShortsRepository
 import data.shorts.defaultBiblicalShortsCatalog
+import ui.GoldSpinningProgressIndicator
 import ui.computeAdaptiveWindowMetrics
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -110,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterialApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -123,23 +126,35 @@ internal fun BiblicalShortsScreen(
     enablePlaybackTimer: Boolean = true,
     resumeShortId: String? = null,
     progressManager: ShortsProgressManager = remember { ShortsProgressManager() },
+    repository: BiblicalShortsRepository = biblicalShortsRepository,
     onBackSwipeDrag: (Float) -> Unit = {},
     onBackSwipeFinish: ((Boolean) -> Unit)? = null,
     videoPreviewOverride: (@Composable (BiblicalShortDto, Modifier) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val useDeterministicOrder = initialShorts.isNotEmpty()
-    var allShorts by remember(initialShorts, resumeShortId) {
+    val orderingMode = CloudSessionManager.shortsFeedOrderingMode
+    val forceRefreshOnOpen = CloudSessionManager.shortsForceRefreshOnOpen
+    val waitForFreshCatalog = CloudSessionManager.shortsWaitForFreshCatalog
+    val freshFetchTimeoutMs = CloudSessionManager.shortsFreshFetchTimeoutMs
+    val shouldWaitBeforeShowingFeed = !useDeterministicOrder &&
+        resumeShortId.isNullOrBlank() &&
+        waitForFreshCatalog
+    var allShorts by remember(initialShorts, resumeShortId, shouldWaitBeforeShowingFeed) {
         mutableStateOf(
-            if (useDeterministicOrder) {
-                initialShorts
-            } else {
-                progressManager.buildFreshSessionDeck(
-                    shorts = defaultBiblicalShortsCatalog(),
+            when {
+                useDeterministicOrder -> initialShorts
+                shouldWaitBeforeShowingFeed -> emptyList()
+                else -> progressManager.buildFreshSessionDeck(
+                    shorts = repository.peekCachedRemoteShorts() ?: defaultBiblicalShortsCatalog(),
                     resumeShortId = resumeShortId,
+                    orderingMode = orderingMode,
                 )
             }
         )
+    }
+    var isLoadingInitialCatalog by remember(initialShorts, resumeShortId, shouldWaitBeforeShowingFeed) {
+        mutableStateOf(shouldWaitBeforeShowingFeed)
     }
     // Default sound OFF so playback starts quietly until the user double-taps or toggles sound
     var isMuted by remember { mutableStateOf(true) }
@@ -192,21 +207,32 @@ internal fun BiblicalShortsScreen(
         }
     }
 
-    LaunchedEffect(initialShorts) {
+    LaunchedEffect(initialShorts, resumeShortId) {
         if (initialShorts.isEmpty() && !hasLoadedRemoteCatalog) {
-            val fetched = biblicalShortsRepository.getShorts()
-            // Preserve the currently playing item at index 0 while updating video URLs from the backend
-            val currentFirstId = allShorts.firstOrNull()?.id ?: resumeShortId
+            val fetched = if (waitForFreshCatalog && resumeShortId.isNullOrBlank()) {
+                withTimeoutOrNull(freshFetchTimeoutMs) {
+                    repository.getShorts(forceRefresh = forceRefreshOnOpen)
+                } ?: repository.peekCachedRemoteShorts() ?: defaultBiblicalShortsCatalog()
+            } else {
+                repository.getShorts(forceRefresh = forceRefreshOnOpen)
+            }
+            val targetResumeId = when {
+                !resumeShortId.isNullOrBlank() -> resumeShortId
+                !waitForFreshCatalog -> allShorts.firstOrNull()?.id
+                else -> null
+            }
             allShorts = progressManager.buildFreshSessionDeck(
                 shorts = fetched,
-                resumeShortId = currentFirstId,
+                resumeShortId = targetResumeId,
+                orderingMode = orderingMode,
             )
+            isLoadingInitialCatalog = false
             hasLoadedRemoteCatalog = true
         }
     }
 
     val filteredShorts = remember(allShorts, selectedCategory) {
-        biblicalShortsRepository.filterByCategory(allShorts, selectedCategory)
+        repository.filterByCategory(allShorts, selectedCategory)
             .ifEmpty { allShorts }
     }
 
@@ -305,6 +331,7 @@ internal fun BiblicalShortsScreen(
 
     // Track impressions, manual revisits, and cache engagement state in SQLDelight
     LaunchedEffect(pagerState.currentPage, activeShort?.id) {
+        val currentShort = activeShort ?: return@LaunchedEffect
         val wasAutoAdvance = pendingAutoAdvance
         pendingAutoAdvance = false
         flushCurrentShortWatch(if (wasAutoAdvance) "auto_advanced" else "swiped")
@@ -319,7 +346,7 @@ internal fun BiblicalShortsScreen(
         failedNativeClockKey = null
         isPaused = false
         val isManualBack = previousPageIndex >= 0 && pagerState.currentPage < previousPageIndex
-        val isManualRevisit = !wasAutoAdvance && (isManualBack || (activeShort != null && activeShort.id in sessionViewedIds))
+        val isManualRevisit = !wasAutoAdvance && (isManualBack || currentShort.id in sessionViewedIds)
         val advanceSource = when {
             previousPageIndex < 0 -> "initial"
             wasAutoAdvance -> "auto"
@@ -328,7 +355,8 @@ internal fun BiblicalShortsScreen(
         }
         previousPageIndex = pagerState.currentPage
 
-        activeShort?.let { short ->
+        run {
+            val short = currentShort
             sessionViewedIds.add(short.id)
             val priorEngagement = progressManager.getEngagement(short.id)
             val isRepeat = (priorEngagement?.viewCount ?: 0L) > 0L
@@ -934,6 +962,18 @@ internal fun BiblicalShortsScreen(
                         }
                     }
                 }
+            }
+        } else if (isLoadingInitialCatalog) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("shorts_initial_loading"),
+            ) {
+                GoldSpinningProgressIndicator(
+                    modifier = Modifier.size(44.dp),
+                    strokeWidth = 3.5.dp,
+                )
             }
         }
 
