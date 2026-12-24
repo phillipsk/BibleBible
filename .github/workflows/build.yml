@@ -1,20 +1,30 @@
 name: Build and test
 
 on:
-  pull_request:
-  push:
-    branches: [main, build/refresh-stable-2026, "release/**", "validation/**"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      run_android_desktop:
+        description: Run desktop and Android build and host tests
+        required: false
+        type: boolean
+        default: true
+      run_ios:
+        description: Run iOS simulator framework build and tests
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
 
 jobs:
   desktop-and-android:
+    if: ${{ github.event_name != 'workflow_call' || inputs.run_android_desktop }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -55,6 +65,7 @@ jobs:
           if-no-files-found: ignore
 
   ios-simulator:
+    if: ${{ github.event_name != 'workflow_call' || inputs.run_ios }}
     # Compose no longer publishes Intel iOS simulator artifacts.
     runs-on: macos-26
     timeout-minutes: 40

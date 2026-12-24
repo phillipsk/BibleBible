@@ -3,10 +3,15 @@ package ui.configs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.TopAppBar
 import androidx.compose.material.primarySurface
@@ -38,10 +43,12 @@ internal fun BibleBibleTopBar(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             if (showHomePage) {
-                BibleBookTopBar()
+                BibleBookTopBar(dockSortInTopBar = false)
             } else {
                 ChapterTopBar(
                     showHomePage = showHomePage,
@@ -55,25 +62,28 @@ internal fun BibleBibleTopBar(
 }
 
 @Composable
-private fun BibleBookTopBar() {
+private fun BibleBookTopBar(dockSortInTopBar: Boolean = false) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = 4.dp, end = 8.dp)
+        modifier = Modifier.padding(start = 2.dp, end = 4.dp)
     ) {
-        HomeTopBar()
+        HomeTopBar(dockSortInTopBar = dockSortInTopBar)
     }
 }
 
 internal val HomeTopBarHeight = 56.dp
 
 @Composable
-internal fun FloatingHomeTopBar(progress: () -> Float) {
+internal fun FloatingHomeTopBar(
+    progress: () -> Float,
+    dockSortInTopBar: Boolean = false,
+) {
     val solidTint = MaterialTheme.colors.primarySurface
     Box(
         Modifier.fillMaxWidth().drawBehind {
             val statusHeight = (size.height - HomeTopBarHeight.toPx()).coerceAtLeast(0f)
             drawRect(
-                color = solidTint.copy(alpha = 1f - progress() * 0.08f),
+                color = solidTint,
                 size = Size(size.width, statusHeight),
             )
         }.statusBarsPadding(),
@@ -89,15 +99,22 @@ internal fun FloatingHomeTopBar(progress: () -> Float) {
                     val radius = CornerRadius(16.dp.toPx() * fraction)
                     val surfaceSize = Size((size.width - inset * 2).coerceAtLeast(0f), size.height)
                     val surfaceStart = Offset(inset, 0f)
+                    if (fraction > 0f) {
+                        // Solid backing behind the rounded pill gutters prevents scrolled cards from bleeding under the header.
+                        drawRect(
+                            color = solidTint,
+                            size = size,
+                        )
+                    }
                     drawRoundRect(
-                        color = solidTint.copy(alpha = 1f - fraction * 0.23f),
+                        color = solidTint,
                         topLeft = surfaceStart,
                         size = surfaceSize,
                         cornerRadius = radius,
                     )
                     if (fraction > 0f) {
                         drawRoundRect(
-                            color = Color.White.copy(alpha = fraction * 0.22f),
+                            color = Color.White.copy(alpha = fraction * 0.24f),
                             topLeft = surfaceStart,
                             size = surfaceSize,
                             cornerRadius = radius,
@@ -107,7 +124,13 @@ internal fun FloatingHomeTopBar(progress: () -> Float) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.padding(horizontal = 10.dp)) { BibleBookTopBar() }
+            Box(
+                Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 6.dp)
+            ) {
+                BibleBookTopBar(dockSortInTopBar = dockSortInTopBar)
+            }
         }
     }
 }

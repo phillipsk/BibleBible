@@ -48,6 +48,7 @@ import data.bible.DailyVerseRepository
 import data.bible.bibleBooksFull
 import data.bible.dailyVerseRepository
 import data.bible.utcToday
+import data.config.CloudSessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
@@ -107,6 +108,10 @@ internal fun rememberDailyVerse(
         }
         try {
             val loaded = repository.get(version, refresh = refreshing)
+            if (refreshing) {
+                BibleState.clearHighlightedVerse()
+            }
+            BibleState.setActiveDailyVerse(loaded)
             holdMinimum()
             AnalyticsTracker.track(
                 name = "votd_loaded",
@@ -295,6 +300,22 @@ internal fun VerseOfTheDayCard(
                             contentDescription = "Read chapter",
                             tint = Color(0xFFFBD38D),
                             modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    val versionMeta = BibleState.versionMetadata(version)
+                    if (CloudSessionManager.licenseAttributionNoticesEnabled && versionMeta?.isLicensed == true) {
+                        val attributionText = versionMeta.copyright?.trim().orEmpty()
+                            .ifEmpty { "$version · Licensed via api.bible" }
+                        Text(
+                            text = attributionText,
+                            style = MaterialTheme.typography.caption.copy(
+                                color = Color(0xB3CBD5E1),
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("votd_licensed_attribution"),
                         )
                     }
                 }

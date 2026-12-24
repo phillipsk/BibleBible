@@ -8,11 +8,12 @@ CREATE TABLE IF NOT EXISTS BibleVerses (
     version TEXT,
     chapterCount INTEGER,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    expires_at INTEGER
 );
 
 insertVerse:
-INSERT INTO BibleVerses (
+INSERT OR REPLACE INTO BibleVerses (
                 uuid,
                 id,
                 b,
@@ -22,11 +23,21 @@ INSERT INTO BibleVerses (
                 version,
                 chapterCount,
                 created_at,
-                updated_at
-            ) VALUES (?,?,?,?,?,?,?,?, ?, ?);
+                updated_at,
+                expires_at
+            ) VALUES (?,?,?,?,?,?,?,?, ?, ?, ?);
 
 cleanBibleVerses:
-DELETE FROM BibleVerses WHERE created_at < date('now', '-60 days');
+DELETE FROM BibleVerses WHERE expires_at IS NULL AND created_at < date('now', '-60 days');
+
+cleanExpiredBibleVerses:
+DELETE FROM BibleVerses WHERE expires_at IS NOT NULL AND expires_at < ?;
+
+deleteVersesByVersion:
+DELETE FROM BibleVerses WHERE LOWER(version) = LOWER(?);
+
+deleteChapterVerses:
+DELETE FROM BibleVerses WHERE b = ? AND c = ? AND LOWER(version) = LOWER(?);
 
 selectVersesById:
 SELECT BibleVerses.*
@@ -40,15 +51,32 @@ SELECT BibleVerses.*
 FROM BibleVerses WHERE b = ? AND c = ? AND version = ?;
 
 CREATE INDEX idx_id_bibleId ON BibleVerses(id, version);
+CREATE INDEX IF NOT EXISTS idx_verses_bcv ON BibleVerses(b, c, version);
+CREATE INDEX IF NOT EXISTS idx_verses_updated_at ON BibleVerses(updated_at);
+CREATE INDEX IF NOT EXISTS idx_verses_expires_at ON BibleVerses(expires_at);
 
 countVerses:
 SELECT COUNT(*) FROM BibleVerses;
+
+countVersesByVersion:
+SELECT COUNT(*) FROM BibleVerses WHERE LOWER(version) = LOWER(?);
+
+selectDistinctCachedVersions:
+SELECT DISTINCT LOWER(version) FROM BibleVerses WHERE version IS NOT NULL;
 
 removeExcessVerses:
 DELETE FROM BibleVerses WHERE uuid IN (
     SELECT uuid FROM BibleVerses ORDER BY updated_at ASC LIMIT (
         SELECT COUNT(*) - ? FROM BibleVerses
     )
+);
+
+removeExcessVersesForVersion:
+DELETE FROM BibleVerses WHERE uuid IN (
+    SELECT uuid FROM BibleVerses
+    WHERE LOWER(version) = LOWER(?)
+    ORDER BY updated_at ASC
+    LIMIT MAX(0, (SELECT COUNT(*) FROM BibleVerses WHERE LOWER(version) = LOWER(?)) - ?)
 );
 
 countVersesByBookId:
@@ -63,7 +91,7 @@ CREATE TABLE IF NOT EXISTS ChapterCounts (
 );
 
 insertChapterCount:
-INSERT INTO ChapterCounts (
+INSERT OR REPLACE INTO ChapterCounts (
                 uuid,
                 b,
                 version,
@@ -77,7 +105,7 @@ CREATE TABLE IF NOT EXISTS LastCalled (
 );
 
 insertLastCalled:
-INSERT INTO LastCalled (id, time) VALUES (1, ?);
+INSERT OR REPLACE INTO LastCalled (id, time) VALUES (1, ?);
 
 getLastCalled:
 SELECT * FROM LastCalled WHERE id = 1;
@@ -92,7 +120,7 @@ CREATE TABLE IF NOT EXISTS ReadingHistory (
 );
 
 insertReadingHistory:
-INSERT INTO ReadingHistory (
+INSERT OR REPLACE INTO ReadingHistory (
                 created_at,
                 b,
                 c
@@ -168,3 +196,196 @@ SELECT short_id FROM SeenBiblicalWords;
 
 clearSeenBiblicalWords:
 DELETE FROM SeenBiblicalWords;
+
+CREATE TABLE IF NOT EXISTS ActiveReadingPlan (
+    plan_id TEXT PRIMARY KEY NOT NULL,
+    started_at INTEGER NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS ReadingPlanProgress (
+    reading_id TEXT PRIMARY KEY NOT NULL,
+    plan_id TEXT NOT NULL,
+    day_number INTEGER NOT NULL,
+    completed_at INTEGER NOT NULL,
+    source TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reading_plan_progress_plan
+ON ReadingPlanProgress(plan_id, day_number);
+
+deactivateAllReadingPlans:
+UPDATE ActiveReadingPlan SET is_active = 0;
+
+upsertActiveReadingPlan:
+INSERT OR REPLACE INTO ActiveReadingPlan (plan_id, started_at, is_active)
+VALUES (?, ?, 1);
+
+selectActiveReadingPlan:
+SELECT plan_id, started_at, is_active FROM ActiveReadingPlan
+WHERE is_active = 1
+ORDER BY started_at DESC
+LIMIT 1;
+
+insertReadingPlanProgress:
+INSERT OR REPLACE INTO ReadingPlanProgress (reading_id, plan_id, day_number, completed_at, source)
+VALUES (?, ?, ?, ?, ?);
+
+deleteReadingPlanProgress:
+DELETE FROM ReadingPlanProgress WHERE reading_id = ?;
+
+selectReadingPlanProgressByPlan:
+SELECT reading_id, plan_id, day_number, completed_at, source
+FROM ReadingPlanProgress
+WHERE plan_id = ?
+ORDER BY day_number ASC, completed_at ASC;
+
+selectAllReadingPlanProgress:
+SELECT reading_id, plan_id, day_number, completed_at, source
+FROM ReadingPlanProgress;
+
+CREATE TABLE IF NOT EXISTS BiblicalShortEngagement (
+    short_id TEXT PRIMARY KEY NOT NULL,
+    view_count INTEGER NOT NULL DEFAULT 0,
+    same_session_replay_count INTEGER NOT NULL DEFAULT 0,
+    manual_revisit_count INTEGER NOT NULL DEFAULT 0,
+    pause_count INTEGER NOT NULL DEFAULT 0,
+    total_watch_time_ms INTEGER NOT NULL DEFAULT 0,
+    last_watched_at INTEGER NOT NULL DEFAULT 0,
+    cycle_seen INTEGER NOT NULL DEFAULT 0
+);
+
+upsertShortEngagement:
+INSERT OR REPLACE INTO BiblicalShortEngagement (
+    short_id, view_count, same_session_replay_count, manual_revisit_count,
+    pause_count, total_watch_time_ms, last_watched_at, cycle_seen
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllShortEngagements:
+SELECT short_id, view_count, same_session_replay_count, manual_revisit_count,
+       pause_count, total_watch_time_ms, last_watched_at, cycle_seen
+FROM BiblicalShortEngagement;
+
+selectShortEngagementById:
+SELECT short_id, view_count, same_session_replay_count, manual_revisit_count,
+       pause_count, total_watch_time_ms, last_watched_at, cycle_seen
+FROM BiblicalShortEngagement
+WHERE short_id = ?;
+
+resetShortEngagementCycle:
+UPDATE BiblicalShortEngagement SET cycle_seen = 0;
+
+clearShortEngagements:
+DELETE FROM BiblicalShortEngagement;
+
+CREATE TABLE IF NOT EXISTS ChapterFormatMeta (
+    chapterKey TEXT PRIMARY KEY NOT NULL,
+    metaJson TEXT NOT NULL
+);
+
+upsertChapterFormatMeta:
+INSERT OR REPLACE INTO ChapterFormatMeta (chapterKey, metaJson)
+VALUES (?, ?);
+
+selectChapterFormatMeta:
+SELECT metaJson FROM ChapterFormatMeta WHERE chapterKey = ?;
+
+deleteOrphanChapterFormatMeta:
+DELETE FROM ChapterFormatMeta
+WHERE chapterKey NOT IN (
+    SELECT DISTINCT 'v2:' || b || ':' || c || ':' || version FROM BibleVerses
+);
+
+countChapterFormatMeta:
+SELECT COUNT(*) FROM ChapterFormatMeta;
+
+CREATE TABLE IF NOT EXISTS RandomBookDiscovery (
+    book_id TEXT PRIMARY KEY NOT NULL,
+    open_count INTEGER NOT NULL DEFAULT 0,
+    last_opened_at INTEGER NOT NULL DEFAULT 0
+);
+
+upsertRandomBookDiscovery:
+INSERT OR REPLACE INTO RandomBookDiscovery (book_id, open_count, last_opened_at)
+VALUES (?, ?, ?);
+
+selectAllRandomBookDiscovery:
+SELECT book_id, open_count, last_opened_at FROM RandomBookDiscovery;
+
+selectRandomBookDiscoveryById:
+SELECT book_id, open_count, last_opened_at FROM RandomBookDiscovery
+WHERE book_id = ?;
+
+clearRandomBookDiscovery:
+DELETE FROM RandomBookDiscovery;
+
+CREATE TABLE IF NOT EXISTS SavedSermon (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    local_original_path TEXT NOT NULL,
+    local_recap_path TEXT,
+    local_voice_focus_path TEXT,
+    output_mode TEXT NOT NULL,
+    original_duration_sec INTEGER NOT NULL DEFAULT 0,
+    spoken_duration_sec INTEGER NOT NULL DEFAULT 0,
+    music_skipped_sec INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    key_takeaway TEXT NOT NULL DEFAULT '',
+    recap_script TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS SermonScriptureTimestamp (
+    id TEXT PRIMARY KEY NOT NULL,
+    sermon_id TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    book_usfm TEXT NOT NULL,
+    chapter INTEGER NOT NULL,
+    verse_start INTEGER NOT NULL,
+    verse_end INTEGER NOT NULL,
+    timestamp_seconds INTEGER NOT NULL DEFAULT 0,
+    context_snippet TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_sermon_timestamps_sermon
+ON SermonScriptureTimestamp(sermon_id, timestamp_seconds);
+
+upsertSavedSermon:
+INSERT OR REPLACE INTO SavedSermon (
+    id, title, created_at, local_original_path, local_recap_path, local_voice_focus_path,
+    output_mode, original_duration_sec, spoken_duration_sec, music_skipped_sec,
+    summary, key_takeaway, recap_script
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllSavedSermons:
+SELECT id, title, created_at, local_original_path, local_recap_path, local_voice_focus_path,
+       output_mode, original_duration_sec, spoken_duration_sec, music_skipped_sec,
+       summary, key_takeaway, recap_script
+FROM SavedSermon
+ORDER BY created_at DESC;
+
+selectSavedSermonById:
+SELECT id, title, created_at, local_original_path, local_recap_path, local_voice_focus_path,
+       output_mode, original_duration_sec, spoken_duration_sec, music_skipped_sec,
+       summary, key_takeaway, recap_script
+FROM SavedSermon
+WHERE id = ?;
+
+deleteSavedSermon:
+DELETE FROM SavedSermon WHERE id = ?;
+
+insertSermonScriptureTimestamp:
+INSERT OR REPLACE INTO SermonScriptureTimestamp (
+    id, sermon_id, reference, book_usfm, chapter, verse_start, verse_end,
+    timestamp_seconds, context_snippet
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectTimestampsBySermonId:
+SELECT id, sermon_id, reference, book_usfm, chapter, verse_start, verse_end,
+       timestamp_seconds, context_snippet
+FROM SermonScriptureTimestamp
+WHERE sermon_id = ?
+ORDER BY timestamp_seconds ASC;
+
+deleteTimestampsBySermonId:
+DELETE FROM SermonScriptureTimestamp WHERE sermon_id = ?;

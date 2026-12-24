@@ -1,0 +1,142 @@
+{
+  "project_info": {
+    "project_number": "687901748717",
+    "project_id": "gen-lang-client-0150678391",
+    "storage_bucket": "gen-lang-client-0150678391.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:687901748717:android:81cb9c557c9e1aa0084be4",
+        "android_client_info": {
+          "package_name": "email.kevinphillips.biblebible"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "687901748717-gabj3e1lig218jccnbmsadaf551lbctd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "email.kevinphillips.biblebible",
+            "certificate_hash": "ab643432be0746db93ff8d2d958030e7781ca8d2"
+          }
+        },
+        {
+          "client_id": "687901748717-15imhg7eesj0osdg141vjq6o5n8huu5c.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCqg_wjF_wVB4al6uVGR0YUNY-ybHdN2uU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "687901748717-15imhg7eesj0osdg141vjq6o5n8huu5c.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "687901748717-h4mlqoaktckm2u3q96p8k4bcdsienjct.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "email.kevinphillips.biblebible"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:687901748717:android:e06f5c2b00be48a1084be4",
+        "android_client_info": {
+          "package_name": "email.kevinphillips.biblebible.debug"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "687901748717-4i7kftvvbvqrpdjqcqui3tct3bhe0uff.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "email.kevinphillips.biblebible.debug",
+            "certificate_hash": "f94122d0662e275df44544f644d42fdcd3751fb4"
+          }
+        },
+        {
+          "client_id": "687901748717-15imhg7eesj0osdg141vjq6o5n8huu5c.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCqg_wjF_wVB4al6uVGR0YUNY-ybHdN2uU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "687901748717-15imhg7eesj0osdg141vjq6o5n8huu5c.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "687901748717-h4mlqoaktckm2u3q96p8k4bcdsienjct.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "email.kevinphillips.biblebible"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:687901748717:android:6840f80b28f35740084be4",
+        "android_client_info": {
+          "package_name": "email.kevinphillips.biblebible.v3"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "687901748717-r5t0ahtscp9hnr2rmg4a2i0dirke1v6m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "email.kevinphillips.biblebible.v3",
+            "certificate_hash": "f94122d0662e275df44544f644d42fdcd3751fb4"
+          }
+        },
+        {
+          "client_id": "687901748717-15imhg7eesj0osdg141vjq6o5n8huu5c.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCqg_wjF_wVB4al6uVGR0YUNY-ybHdN2uU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "687901748717-15imhg7eesj0osdg141vjq6o5n8huu5c.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "687901748717-h4mlqoaktckm2u3q96p8k4bcdsienjct.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "email.kevinphillips.biblebible"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
