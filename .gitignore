@@ -45,3 +45,7 @@ backend/
 desktopApp/BibleBibleDB.db
 gradle/gradle-daemon-jvm.properties
 project_structure.txt
+
+# Python bytecode
+__pycache__/
+*.py[cod]
