@@ -96,11 +96,13 @@ import data.bible.BibleState
 import data.bible.currentTimeMillis
 import data.config.CloudSessionManager
 import data.shorts.BiblicalShortDto
+import data.shorts.BiblicalShortsRepository
 import data.shorts.ShortsPlaybackLogic
 import data.shorts.ShortsProgressManager
 import data.shorts.biblicalShortsCategories
 import data.shorts.biblicalShortsRepository
 import data.shorts.defaultBiblicalShortsCatalog
+import ui.GoldSpinningProgressIndicator
 import ui.computeAdaptiveWindowMetrics
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -110,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterialApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -123,23 +126,35 @@ internal fun BiblicalShortsScreen(
     enablePlaybackTimer: Boolean = true,
     resumeShortId: String? = null,
     progressManager: ShortsProgressManager = remember { ShortsProgressManager() },
+    repository: BiblicalShortsRepository = biblicalShortsRepository,
     onBackSwipeDrag: (Float) -> Unit = {},
     onBackSwipeFinish: ((Boolean) -> Unit)? = null,
     videoPreviewOverride: (@Composable (BiblicalShortDto, Modifier) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val useDeterministicOrder = initialShorts.isNotEmpty()
-    var allShorts by remember(initialShorts, resumeShortId) {
+    val orderingMode = CloudSessionManager.shortsFeedOrderingMode
+    val forceRefreshOnOpen = CloudSessionManager.shortsForceRefreshOnOpen
+    val waitForFreshCatalog = CloudSessionManager.shortsWaitForFreshCatalog
+    val freshFetchTimeoutMs = CloudSessionManager.shortsFreshFetchTimeoutMs
+    val shouldWaitBeforeShowingFeed = !useDeterministicOrder &&
+        resumeShortId.isNullOrBlank() &&
+        waitForFreshCatalog
+    var allShorts by remember(initialShorts, resumeShortId, shouldWaitBeforeShowingFeed) {
         mutableStateOf(
-            if (useDeterministicOrder) {
-                initialShorts
-            } else {
-                progressManager.buildFreshSessionDeck(
-                    shorts = defaultBiblicalShortsCatalog(),
+            when {
+                useDeterministicOrder -> initialShorts
+                shouldWaitBeforeShowingFeed -> emptyList()
+                else -> progressManager.buildFreshSessionDeck(
+                    shorts = repository.peekCachedRemoteShorts() ?: defaultBiblicalShortsCatalog(),
                     resumeShortId = resumeShortId,
+                    orderingMode = orderingMode,
                 )
             }
         )
+    }
+    var isLoadingInitialCatalog by remember(initialShorts, resumeShortId, shouldWaitBeforeShowingFeed) {
+        mutableStateOf(shouldWaitBeforeShowingFeed)
     }
     // Default sound OFF so playback starts quietly until the user double-taps or toggles sound
     var isMuted by remember { mutableStateOf(true) }
@@ -157,6 +172,7 @@ internal fun BiblicalShortsScreen(
     }
     var seekTargetSeconds by remember { mutableStateOf(0) }
     var seekRequestId by remember { mutableStateOf(0) }
+    var failedNativeClockKey by remember { mutableStateOf<String?>(null) }
     var showSwipeHint by remember { mutableStateOf(false) }
     var showGestureLegend by remember { mutableStateOf(false) }
     var lastLegendEvaluatedPage by remember { mutableStateOf(-1) }
@@ -191,21 +207,32 @@ internal fun BiblicalShortsScreen(
         }
     }
 
-    LaunchedEffect(initialShorts) {
+    LaunchedEffect(initialShorts, resumeShortId) {
         if (initialShorts.isEmpty() && !hasLoadedRemoteCatalog) {
-            val fetched = biblicalShortsRepository.getShorts()
-            // Preserve the currently playing item at index 0 while updating video URLs from the backend
-            val currentFirstId = allShorts.firstOrNull()?.id ?: resumeShortId
+            val fetched = if (waitForFreshCatalog && resumeShortId.isNullOrBlank()) {
+                withTimeoutOrNull(freshFetchTimeoutMs) {
+                    repository.getShorts(forceRefresh = forceRefreshOnOpen)
+                } ?: repository.peekCachedRemoteShorts() ?: defaultBiblicalShortsCatalog()
+            } else {
+                repository.getShorts(forceRefresh = forceRefreshOnOpen)
+            }
+            val targetResumeId = when {
+                !resumeShortId.isNullOrBlank() -> resumeShortId
+                !waitForFreshCatalog -> allShorts.firstOrNull()?.id
+                else -> null
+            }
             allShorts = progressManager.buildFreshSessionDeck(
                 shorts = fetched,
-                resumeShortId = currentFirstId,
+                resumeShortId = targetResumeId,
+                orderingMode = orderingMode,
             )
+            isLoadingInitialCatalog = false
             hasLoadedRemoteCatalog = true
         }
     }
 
     val filteredShorts = remember(allShorts, selectedCategory) {
-        biblicalShortsRepository.filterByCategory(allShorts, selectedCategory)
+        repository.filterByCategory(allShorts, selectedCategory)
             .ifEmpty { allShorts }
     }
 
@@ -222,34 +249,141 @@ internal fun BiblicalShortsScreen(
         null
     }
 
+    var previousPageIndex by remember { mutableStateOf(-1) }
+    val sessionViewedIds = remember(selectedCategory, initialShorts) { mutableSetOf<String>() }
+    var activeWatchShort by remember { mutableStateOf<BiblicalShortDto?>(null) }
+    var activeWatchSegmentStartMs by remember { mutableStateOf<Long?>(null) }
+    var accumulatedWatchMs by remember { mutableStateOf(0L) }
+    var pausesOnCurrentClip by remember { mutableStateOf(0) }
+    var currentClipManualRevisit by remember { mutableStateOf(false) }
+
+    val pauseWatchSegment: () -> Unit = {
+        activeWatchSegmentStartMs?.let { started ->
+            accumulatedWatchMs += (currentTimeMillis() - started).coerceIn(0L, 3_600_000L)
+            activeWatchSegmentStartMs = null
+        }
+    }
+
+    val resumeWatchSegment: () -> Unit = {
+        if (enablePlaybackTimer &&
+            activeWatchShort != null &&
+            !isPaused &&
+            isAppInForeground &&
+            !showTutorialOverlay &&
+            activeWatchSegmentStartMs == null
+        ) {
+            activeWatchSegmentStartMs = currentTimeMillis()
+        }
+    }
+
+    val flushCurrentShortWatch: (String) -> Unit = { exitReason ->
+        pauseWatchSegment()
+        val clip = activeWatchShort
+        val watchMs = accumulatedWatchMs
+        if (clip != null && (watchMs > 0L || completedPlaysOnCurrentShort > 0 || pausesOnCurrentClip > 0)) {
+            val updated = if (!useDeterministicOrder && watchMs > 0L) {
+                progressManager.recordShortWatchTime(clip.id, watchMs)
+            } else {
+                progressManager.getEngagement(clip.id)
+            }
+            AnalyticsTracker.trackShortWatchSummary(
+                shortItem = clip,
+                watchTimeMs = watchMs,
+                completedLoops = completedPlaysOnCurrentShort,
+                pauseCountInSession = pausesOnCurrentClip,
+                wasManualRevisit = currentClipManualRevisit,
+                lifetimeViews = updated?.viewCount ?: 1L,
+                lifetimeWatchTimeMs = updated?.totalWatchTimeMs ?: watchMs,
+                exitReason = exitReason,
+            )
+        }
+        activeWatchShort = null
+        activeWatchSegmentStartMs = null
+        accumulatedWatchMs = 0L
+        pausesOnCurrentClip = 0
+        currentClipManualRevisit = false
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            flushCurrentShortWatch("closed")
+        }
+    }
+
+    LaunchedEffect(isPaused, isAppInForeground, showTutorialOverlay, activeWatchShort?.id, enablePlaybackTimer) {
+        if (enablePlaybackTimer && activeWatchShort != null && !isPaused && isAppInForeground && !showTutorialOverlay) {
+            resumeWatchSegment()
+        } else {
+            pauseWatchSegment()
+        }
+    }
+
     LaunchedEffect(selectedCategory) {
+        flushCurrentShortWatch("category_changed")
         markUserInteraction()
         pendingAutoAdvance = false
+        previousPageIndex = -1
         pagerState.scrollToPage(0)
         elapsedSeconds = 0
         completedPlaysOnCurrentShort = 0
         lastLoopEventMs = 0L
     }
 
-    // Immediately cache each visible Biblical Word ID in SQLDelight so it won't repeat until all others are seen
+    // Track impressions, manual revisits, and cache engagement state in SQLDelight
     LaunchedEffect(pagerState.currentPage, activeShort?.id) {
+        val currentShort = activeShort ?: return@LaunchedEffect
         val wasAutoAdvance = pendingAutoAdvance
         pendingAutoAdvance = false
+        flushCurrentShortWatch(if (wasAutoAdvance) "auto_advanced" else "swiped")
         if (!wasAutoAdvance) {
             markUserInteraction()
         }
         elapsedSeconds = 0
         completedPlaysOnCurrentShort = 0
         lastLoopEventMs = 0L
+        seekTargetSeconds = 0
+        seekRequestId = 0
+        failedNativeClockKey = null
         isPaused = false
-        activeShort?.let { short ->
+        val isManualBack = previousPageIndex >= 0 && pagerState.currentPage < previousPageIndex
+        val isManualRevisit = !wasAutoAdvance && (isManualBack || currentShort.id in sessionViewedIds)
+        val advanceSource = when {
+            previousPageIndex < 0 -> "initial"
+            wasAutoAdvance -> "auto"
+            isManualBack -> "manual_back"
+            else -> "manual_next"
+        }
+        previousPageIndex = pagerState.currentPage
+
+        run {
+            val short = currentShort
+            sessionViewedIds.add(short.id)
+            val priorEngagement = progressManager.getEngagement(short.id)
+            val isRepeat = (priorEngagement?.viewCount ?: 0L) > 0L
+            val updatedEngagement = if (!useDeterministicOrder) {
+                progressManager.recordShortImpression(short.id, isManualRevisit = isManualRevisit)
+            } else {
+                priorEngagement
+            }
+            val unseenRemaining = if (!useDeterministicOrder) {
+                progressManager.unseenCount(filteredShorts.map { it.id })
+            } else {
+                0
+            }
             AnalyticsTracker.trackShortViewed(
                 shortItem = short,
-                advanceSource = if (wasAutoAdvance) "auto" else "manual",
+                advanceSource = advanceSource,
+                viewCount = updatedEngagement?.viewCount ?: 1L,
+                isRepeat = isRepeat,
+                isManualRevisit = isManualRevisit,
+                unseenRemaining = unseenRemaining,
             )
-            if (!useDeterministicOrder) {
-                progressManager.markShortSeen(short.id)
-            }
+            activeWatchShort = short
+            accumulatedWatchMs = 0L
+            pausesOnCurrentClip = 0
+            currentClipManualRevisit = isManualRevisit
+            activeWatchSegmentStartMs = null
+            resumeWatchSegment()
         }
         val shouldHint = progressManager.shouldShowSwipeHint(pagerState.currentPage)
         showSwipeHint = shouldHint
@@ -300,6 +434,17 @@ internal fun BiblicalShortsScreen(
             lastLoopEventMs = nowMs
             completedPlaysOnCurrentShort += 1
             elapsedSeconds = 0
+            val updatedReplay = if (!useDeterministicOrder) {
+                progressManager.recordShortLoopReplay(currentItem.id)
+            } else {
+                progressManager.getEngagement(currentItem.id)
+            }
+            AnalyticsTracker.trackShortReplayed(
+                shortItem = currentItem,
+                loopsInSession = completedPlaysOnCurrentShort,
+                lifetimeReplays = updatedReplay?.sameSessionReplayCount ?: completedPlaysOnCurrentShort.toLong(),
+                lifetimeViews = updatedReplay?.viewCount ?: 1L,
+            )
             if (CloudSessionManager.featureFlags.shortsAutoAdvanceEnabled &&
                 ShortsPlaybackLogic.shouldAutoAdvanceAfterPlay(completedPlaysOnCurrentShort) &&
                 filteredShorts.size > 1
@@ -328,11 +473,32 @@ internal fun BiblicalShortsScreen(
         }
     }
 
-    LaunchedEffect(enablePlaybackTimer, activeShort?.id, isPaused, isAppInForeground, showTutorialOverlay) {
-        if (!enablePlaybackTimer || activeShort == null || isPaused || !isAppInForeground || showTutorialOverlay) {
+    val activeShortClockKey = activeShort?.let { "${it.id}|${it.videoUrl.trim()}" }
+    val hasNativePlayerClock = videoPreviewOverride == null &&
+        activeShort?.hasValidVideoStream() == true &&
+        failedNativeClockKey != activeShortClockKey
+
+    LaunchedEffect(
+        enablePlaybackTimer,
+        activeShort?.id,
+        activeShortClockKey,
+        hasNativePlayerClock,
+        isPaused,
+        isAppInForeground,
+        showTutorialOverlay,
+    ) {
+        if (!ShortsPlaybackLogic.shouldRunFallbackTimer(
+                enablePlaybackTimer = enablePlaybackTimer,
+                hasActiveShort = activeShort != null,
+                isPaused = isPaused,
+                isAppInForeground = isAppInForeground,
+                showTutorialOverlay = showTutorialOverlay,
+                hasNativePlayerClock = hasNativePlayerClock,
+            )
+        ) {
             return@LaunchedEffect
         }
-        val maxDuration = activeShort.effectiveInAppDurationSeconds()
+        val maxDuration = activeShort?.effectiveInAppDurationSeconds() ?: return@LaunchedEffect
         while (isActive) {
             withContext(Dispatchers.Default) {
                 delay(1000L)
@@ -372,6 +538,7 @@ internal fun BiblicalShortsScreen(
                         if (onBackSwipeFinish != null) {
                             onBackSwipeFinish(false)
                         } else if (totalHorizontalDrag > 72.dp.toPx()) {
+                            flushCurrentShortWatch("swipe_back")
                             AnalyticsTracker.track("short_swipe_back_home", "biblical_shorts")
                             onBack()
                         }
@@ -423,6 +590,23 @@ internal fun BiblicalShortsScreen(
                             if (isCurrentPage) {
                                 markUserInteraction()
                                 isPaused = !isPaused
+                                if (isPaused) {
+                                    pauseWatchSegment()
+                                    pausesOnCurrentClip += 1
+                                    val updatedPause = if (!useDeterministicOrder) {
+                                        progressManager.recordShortPause(shortItem.id)
+                                    } else {
+                                        progressManager.getEngagement(shortItem.id)
+                                    }
+                                    AnalyticsTracker.trackShortPaused(
+                                        shortItem = shortItem,
+                                        elapsedSeconds = elapsedSeconds,
+                                        pauseCountInSession = pausesOnCurrentClip,
+                                        lifetimePauses = updatedPause?.pauseCount ?: pausesOnCurrentClip.toLong(),
+                                    )
+                                } else {
+                                    resumeWatchSegment()
+                                }
                             }
                         },
                         onDoubleTap = {
@@ -452,6 +636,7 @@ internal fun BiblicalShortsScreen(
 
                 val readChapterHandler: () -> Unit = {
                     markUserInteraction()
+                    flushCurrentShortWatch("read_chapter")
                     AnalyticsTracker.track(
                         "short_read_chapter_clicked",
                         "biblical_shorts",
@@ -535,6 +720,14 @@ internal fun BiblicalShortsScreen(
                                         elapsedSeconds = pageElapsed,
                                         seekTargetSeconds = seekTargetSeconds,
                                         seekRequestId = seekRequestId,
+                                        onPositionSecondsChanged = { sec ->
+                                            if (isCurrentPage) elapsedSeconds = sec.coerceIn(0, maxDuration)
+                                        },
+                                        onPlaybackError = {
+                                            if (isCurrentPage) {
+                                                failedNativeClockKey = "${shortItem.id}|${shortItem.videoUrl.trim()}"
+                                            }
+                                        },
                                         onLoopCompleted = { if (isCurrentPage) handlePlaybackLoopCompleted() },
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -643,6 +836,14 @@ internal fun BiblicalShortsScreen(
                                             elapsedSeconds = pageElapsed,
                                             seekTargetSeconds = seekTargetSeconds,
                                             seekRequestId = seekRequestId,
+                                            onPositionSecondsChanged = { sec ->
+                                                if (isCurrentPage) elapsedSeconds = sec.coerceIn(0, maxDuration)
+                                            },
+                                            onPlaybackError = {
+                                                if (isCurrentPage) {
+                                                    failedNativeClockKey = "${shortItem.id}|${shortItem.videoUrl.trim()}"
+                                                }
+                                            },
                                             onLoopCompleted = { if (isCurrentPage) handlePlaybackLoopCompleted() },
                                             modifier = Modifier.fillMaxSize(),
                                         )
@@ -721,6 +922,14 @@ internal fun BiblicalShortsScreen(
                                     elapsedSeconds = pageElapsed,
                                     seekTargetSeconds = seekTargetSeconds,
                                     seekRequestId = seekRequestId,
+                                    onPositionSecondsChanged = { sec ->
+                                        if (isCurrentPage) elapsedSeconds = sec.coerceIn(0, maxDuration)
+                                    },
+                                    onPlaybackError = {
+                                        if (isCurrentPage) {
+                                            failedNativeClockKey = "${shortItem.id}|${shortItem.videoUrl.trim()}"
+                                        }
+                                    },
                                     onLoopCompleted = { if (isCurrentPage) handlePlaybackLoopCompleted() },
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -754,6 +963,18 @@ internal fun BiblicalShortsScreen(
                     }
                 }
             }
+        } else if (isLoadingInitialCatalog) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("shorts_initial_loading"),
+            ) {
+                GoldSpinningProgressIndicator(
+                    modifier = Modifier.size(44.dp),
+                    strokeWidth = 3.5.dp,
+                )
+            }
         }
 
         val headerIsLargeTablet = maxWidth >= 780.dp && maxHeight >= 580.dp
@@ -782,7 +1003,12 @@ internal fun BiblicalShortsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f),
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = {
+                        flushCurrentShortWatch("back_button")
+                        onBack()
+                    },
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to Home",

@@ -153,6 +153,7 @@ private fun HomePullIndicator(
     refreshing: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val pullGold = BibleTheme.colors.gold
     val progress = state.progress
     val visible = if (refreshing) 1f else (0.35f + progress * 1.2f).coerceAtMost(1f).takeIf { state.offset > 0f } ?: 0f
     var spin by remember { mutableLongStateOf(0L) }
@@ -184,29 +185,29 @@ private fun HomePullIndicator(
                 .drawBehind {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(PullGold.copy(alpha = glow * 0.55f), PullGold.copy(alpha = 0f)),
+                            listOf(pullGold.copy(alpha = glow * 0.55f), pullGold.copy(alpha = 0f)),
                             radius = size.minDimension,
                         ),
                         radius = size.minDimension,
                     )
                 }
                 .background(
-                    Brush.radialGradient(listOf(Color(0x4DFBD38D), Color(0x1AFBD38D))),
+                    Brush.radialGradient(listOf(pullGold.copy(alpha = 0.30f), pullGold.copy(alpha = 0.10f))),
                     CircleShape,
                 )
-                .border(BorderStroke(1.dp, Color(0x73FBD38D)), CircleShape),
+                .border(BorderStroke(1.dp, pullGold.copy(alpha = 0.45f)), CircleShape),
         ) {
             Canvas(Modifier.size(40.dp)) {
                 val stroke = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
                 val inset = stroke.width / 2f
                 val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
                 val topLeft = Offset(inset, inset)
-                drawArc(PullGold.copy(alpha = 0.28f), 0f, 360f, false, topLeft, arcSize, style = stroke)
+                drawArc(pullGold.copy(alpha = 0.28f), 0f, 360f, false, topLeft, arcSize, style = stroke)
                 if (refreshing) {
                     val angle = (spin % 850L) / 850f * 360f
-                    rotate(angle) { drawGoldArc(0f, 260f, topLeft, arcSize, stroke) }
+                    rotate(angle) { drawGoldArc(pullGold, 0f, 260f, topLeft, arcSize, stroke) }
                 } else {
-                    drawGoldArc(-90f, 360f * progress, topLeft, arcSize, stroke)
+                    drawGoldArc(pullGold, -90f, 360f * progress, topLeft, arcSize, stroke)
                 }
             }
         }
@@ -217,7 +218,7 @@ private fun HomePullIndicator(
                 else -> "Pull to refresh"
             },
             style = MaterialTheme.typography.caption.copy(
-                color = PullGold,
+                color = pullGold,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.5.sp,
                 letterSpacing = 0.8.sp,
@@ -229,6 +230,6 @@ private fun HomePullIndicator(
     }
 }
 
-private fun DrawScope.drawGoldArc(start: Float, sweep: Float, topLeft: Offset, arcSize: Size, stroke: Stroke) {
-    drawArc(PullGold, start, sweep, false, topLeft, arcSize, style = stroke)
+private fun DrawScope.drawGoldArc(color: Color, start: Float, sweep: Float, topLeft: Offset, arcSize: Size, stroke: Stroke) {
+    drawArc(color, start, sweep, false, topLeft, arcSize, style = stroke)
 }

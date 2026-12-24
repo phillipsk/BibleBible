@@ -26,13 +26,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ui.BibleTheme
 
 @Composable
 internal fun TopBarTitle(
     title: String,
     showHomePage: Boolean = true,
-    titleColor: Color = Color.White,
-    iconTint: Color = Color.White,
+    titleColor: Color = BibleTheme.colors.onTopBar,
+    iconTint: Color = BibleTheme.colors.onTopBar,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -76,23 +77,25 @@ internal fun TopBarTitle(
             val tightTitle = AnnotatedString(title)
             val titleConstraints = Constraints(maxWidth = constraints.maxWidth)
 
-            fun fits(text: AnnotatedString): Boolean =
+            fun fits(text: AnnotatedString, textStyle: TextStyle = style): Boolean =
                 !textMeasurer.measure(
                     text,
-                    style = style,
+                    style = textStyle,
                     softWrap = false,
                     maxLines = 1,
                     constraints = titleConstraints,
                 ).didOverflowWidth
 
             val useWiderSpacing = fits(spacedTitle)
+            val resolvedStyle = when {
+                useWiderSpacing || fits(tightTitle) -> style
+                fits(tightTitle, style.copy(fontSize = 24.sp)) -> style.copy(fontSize = 24.sp)
+                fits(tightTitle, style.copy(fontSize = 20.sp)) -> style.copy(fontSize = 20.sp)
+                else -> style.copy(fontSize = 18.sp)
+            }
             Text(
                 text = if (useWiderSpacing) spacedTitle else tightTitle,
-                style = if (useWiderSpacing || fits(tightTitle)) {
-                    style
-                } else {
-                    style.copy(fontSize = 24.sp)
-                },
+                style = resolvedStyle,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

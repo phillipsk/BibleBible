@@ -31,14 +31,28 @@ class CloudConfigRepositoryTest {
     }
 
     @Test
-    fun bundledLeanVersionsMatchSelectedSixTranslations() {
+    fun bundledVersionsMatchOrderedSevenTranslationsAndMetadata() {
         val versions = Json.decodeFromString<List<BibleVersion>>(BUNDLED_BIBLE_VERSIONS_JSON)
         assertEquals(
-            listOf("KJV", "BSB", "WEB", "BBE", "RV1909", "SVD"),
+            listOf("NIV", "NKJV", "BSB", "KJV", "BBE", "RV1909", "SVD"),
             versions.map { it.abbreviation }
         )
-        assertEquals("BSB", versions.first { it.abbreviation == "BSB" }.uiAbbreviation)
-        assertEquals("WEB", versions.first { it.abbreviation == "WEB" }.uiAbbreviation)
+        val niv = versions.first { it.abbreviation == "NIV" }
+        val nkjv = versions.first { it.abbreviation == "NKJV" }
+        val bsb = versions.first { it.abbreviation == "BSB" }
+        val kjv = versions.first { it.abbreviation == "KJV" }
+        assertEquals("NIV", niv.uiAbbreviation)
+        assertTrue(niv.hasAudio)
+        assertTrue(niv.aiTextAllowed)
+        assertTrue(niv.requiresStarterLink)
+        assertEquals("NKJV", nkjv.uiAbbreviation)
+        assertFalse(nkjv.hasAudio)
+        assertFalse(nkjv.aiTextAllowed)
+        assertTrue(nkjv.requiresStarterLink)
+        assertEquals("BSB", bsb.uiAbbreviation)
+        assertTrue(bsb.hasAudio)
+        assertTrue(bsb.aiTextAllowed)
+        assertTrue(kjv.aiTextAllowed)
         assertEquals("BBE", versions.first { it.abbreviation == "BBE" }.uiAbbreviation)
         assertEquals("Spanish: RV1909", versions.first { it.abbreviation == "RV1909" }.uiAbbreviation)
         assertEquals("Arabic: SVD", versions.first { it.abbreviation == "SVD" }.uiAbbreviation)
@@ -76,7 +90,7 @@ class CloudConfigRepositoryTest {
             assertEquals("short-lived-jwt-token-123", CloudSessionManager.sessionToken)
             assertEquals("gemini-3.5-flash", CloudSessionManager.geminiModel)
             assertTrue(CloudSessionManager.aiSummariesEnabled)
-            assertEquals(6, BibleState.bibleVersions.data.size)
+            assertEquals(7, BibleState.bibleVersions.data.size)
             assertFalse(loaded.toString().contains("short-lived-jwt-token-123"))
         } finally {
             client.close()
@@ -130,6 +144,35 @@ class CloudConfigRepositoryTest {
         assertEquals(14, CloudSessionManager.readerVerseGapDp)
         assertEquals(22.0f, CloudSessionManager.readerDefaultFontSizeSp)
         assertTrue(CloudSessionManager.readerRedLetterEnabled)
+        assertTrue(CloudSessionManager.elasticSearchEnabled)
+        assertTrue(CloudSessionManager.searchMasonryTopicsEnabled)
+        assertTrue(CloudSessionManager.readingPlansEnabled)
+        assertTrue(CloudSessionManager.readingPlansAutoCheckoffEnabled)
+        assertTrue(CloudSessionManager.onDeviceAiEnabled)
+        assertTrue(CloudSessionManager.cloudSearchAiFallbackEnabled)
+        assertEquals("adaptive", CloudSessionManager.homePlansLayout)
+        assertTrue(CloudSessionManager.parallelComparisonEnabled)
+        assertTrue(CloudSessionManager.parallelQuickPeekEnabled)
+        assertTrue(CloudSessionManager.chapterAudioEnabled)
+        assertTrue(CloudSessionManager.versionPickerEnabled)
+        assertTrue(CloudSessionManager.readerRow2CollapsibleEnabled)
+        assertTrue(CloudSessionManager.themeSelectorEnabled)
+        assertTrue(CloudSessionManager.warmLightThemeEnabled)
+        assertTrue(CloudSessionManager.translationCreditsEnabled)
+        assertTrue(CloudSessionManager.chapterFootnotesEnabled)
+        assertTrue(CloudSessionManager.randomBookScrollEnabled)
+        assertTrue(CloudSessionManager.readerScrollPreserveEnabled)
+        assertTrue(CloudSessionManager.homeTitleTwoToneEnabled)
+        assertTrue(CloudSessionManager.pushRegistrationEnabled)
+        assertTrue(CloudSessionManager.searchQuickPromptsEnabled)
+        assertTrue(CloudSessionManager.searchAiPillEnabled)
+        assertTrue(CloudSessionManager.planReflectionCardEnabled)
+        assertTrue(CloudSessionManager.votdHighlightEnabled)
+        assertFalse(CloudSessionManager.licenseAttributionNoticesEnabled)
+        assertEquals("priority_tiered_shuffle", CloudSessionManager.shortsFeedOrderingMode)
+        assertTrue(CloudSessionManager.shortsForceRefreshOnOpen)
+        assertTrue(CloudSessionManager.shortsWaitForFreshCatalog)
+        assertEquals(2500L, CloudSessionManager.shortsFreshFetchTimeoutMs)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -148,6 +191,35 @@ class CloudConfigRepositoryTest {
                     readerVerseGapDp = 18,
                     readerDefaultFontSizeSp = 24f,
                     readerRedLetterEnabled = false,
+                    elasticSearchEnabled = false,
+                    searchMasonryTopicsEnabled = false,
+                    readingPlansEnabled = false,
+                    readingPlansAutoCheckoffEnabled = false,
+                    onDeviceAiEnabled = false,
+                    cloudSearchAiFallbackEnabled = false,
+                    homePlansLayout = "TWIN_CARDS",
+                    parallelComparisonEnabled = false,
+                    parallelQuickPeekEnabled = false,
+                    chapterAudioEnabled = false,
+                    versionPickerEnabled = false,
+                    readerRow2CollapsibleEnabled = false,
+                    themeSelectorEnabled = false,
+                    warmLightThemeEnabled = false,
+                    translationCreditsEnabled = false,
+                    chapterFootnotesEnabled = false,
+                    randomBookScrollEnabled = false,
+                    readerScrollPreserveEnabled = false,
+                    homeTitleTwoToneEnabled = false,
+                    pushRegistrationEnabled = false,
+                    searchQuickPromptsEnabled = false,
+                    searchAiPillEnabled = false,
+                    planReflectionCardEnabled = false,
+                    votdHighlightEnabled = false,
+                    licenseAttributionNoticesEnabled = true,
+                    shortsFeedOrderingMode = "PRIORITY_STRICT_ORDER",
+                    shortsForceRefreshOnOpen = false,
+                    shortsWaitForFreshCatalog = false,
+                    shortsFreshFetchTimeoutMs = 4000,
                 )
             )
         )
@@ -165,6 +237,35 @@ class CloudConfigRepositoryTest {
         assertEquals(18, CloudSessionManager.readerVerseGapDp)
         assertEquals(24f, CloudSessionManager.readerDefaultFontSizeSp)
         assertFalse(CloudSessionManager.readerRedLetterEnabled)
+        assertFalse(CloudSessionManager.elasticSearchEnabled)
+        assertFalse(CloudSessionManager.searchMasonryTopicsEnabled)
+        assertFalse(CloudSessionManager.readingPlansEnabled)
+        assertFalse(CloudSessionManager.readingPlansAutoCheckoffEnabled)
+        assertFalse(CloudSessionManager.onDeviceAiEnabled)
+        assertFalse(CloudSessionManager.cloudSearchAiFallbackEnabled)
+        assertEquals("twin_cards", CloudSessionManager.homePlansLayout)
+        assertFalse(CloudSessionManager.parallelComparisonEnabled)
+        assertFalse(CloudSessionManager.parallelQuickPeekEnabled)
+        assertFalse(CloudSessionManager.chapterAudioEnabled)
+        assertFalse(CloudSessionManager.versionPickerEnabled)
+        assertFalse(CloudSessionManager.readerRow2CollapsibleEnabled)
+        assertFalse(CloudSessionManager.themeSelectorEnabled)
+        assertFalse(CloudSessionManager.warmLightThemeEnabled)
+        assertFalse(CloudSessionManager.translationCreditsEnabled)
+        assertFalse(CloudSessionManager.chapterFootnotesEnabled)
+        assertFalse(CloudSessionManager.randomBookScrollEnabled)
+        assertFalse(CloudSessionManager.readerScrollPreserveEnabled)
+        assertFalse(CloudSessionManager.homeTitleTwoToneEnabled)
+        assertFalse(CloudSessionManager.pushRegistrationEnabled)
+        assertFalse(CloudSessionManager.searchQuickPromptsEnabled)
+        assertFalse(CloudSessionManager.searchAiPillEnabled)
+        assertFalse(CloudSessionManager.planReflectionCardEnabled)
+        assertFalse(CloudSessionManager.votdHighlightEnabled)
+        assertTrue(CloudSessionManager.licenseAttributionNoticesEnabled)
+        assertEquals("priority_strict_order", CloudSessionManager.shortsFeedOrderingMode)
+        assertFalse(CloudSessionManager.shortsForceRefreshOnOpen)
+        assertFalse(CloudSessionManager.shortsWaitForFreshCatalog)
+        assertEquals(4000L, CloudSessionManager.shortsFreshFetchTimeoutMs)
 
         CloudSessionManager.applyRuntimeConfig(
             CloudRuntimeConfigDto(
@@ -179,6 +280,9 @@ class CloudConfigRepositoryTest {
                     readerLineHeightMultiplier = 9f,
                     readerVerseGapDp = -5,
                     readerDefaultFontSizeSp = 5f,
+                    homePlansLayout = "invalid_layout",
+                    shortsFeedOrderingMode = "invalid_mode",
+                    shortsFreshFetchTimeoutMs = 100,
                 )
             )
         )
@@ -192,5 +296,42 @@ class CloudConfigRepositoryTest {
         assertEquals(2.2f, CloudSessionManager.readerLineHeightMultiplier)
         assertEquals(0, CloudSessionManager.readerVerseGapDp)
         assertEquals(14f, CloudSessionManager.readerDefaultFontSizeSp)
+        assertEquals("adaptive", CloudSessionManager.homePlansLayout)
+        assertEquals("priority_tiered_shuffle", CloudSessionManager.shortsFeedOrderingMode)
+        assertEquals(500L, CloudSessionManager.shortsFreshFetchTimeoutMs)
+
+        CloudSessionManager.applyRuntimeConfig(
+            CloudRuntimeConfigDto(
+                features = CloudFeatureFlagsDto(
+                    shortsFreshFetchTimeoutMs = 50_000,
+                )
+            )
+        )
+        assertEquals(10_000L, CloudSessionManager.shortsFreshFetchTimeoutMs)
+    }
+
+    @Test
+    fun configDtoIgnoresUnknownKeysAndDefaultsMissingRelease32Flags() {
+        val lenientJson = Json { ignoreUnknownKeys = true }
+        val decoded = lenientJson.decodeFromString<CloudRuntimeConfigDto>(
+            """{"schemaVersion":1,"features":{"unknownFutureFlag":true,"chapterAudioEnabled":false,"parallelQuickPeekEnabled":false}}"""
+        )
+        assertFalse(decoded.features.chapterAudioEnabled)
+        assertFalse(decoded.features.parallelQuickPeekEnabled)
+        assertTrue(decoded.features.versionPickerEnabled)
+        assertTrue(decoded.features.readerRow2CollapsibleEnabled)
+        assertTrue(decoded.features.themeSelectorEnabled)
+        assertTrue(decoded.features.warmLightThemeEnabled)
+        assertTrue(decoded.features.translationCreditsEnabled)
+        assertTrue(decoded.features.chapterFootnotesEnabled)
+        assertTrue(decoded.features.randomBookScrollEnabled)
+        assertTrue(decoded.features.readerScrollPreserveEnabled)
+        assertTrue(decoded.features.homeTitleTwoToneEnabled)
+        assertTrue(decoded.features.pushRegistrationEnabled)
+        assertTrue(decoded.features.searchQuickPromptsEnabled)
+        assertTrue(decoded.features.searchAiPillEnabled)
+        assertTrue(decoded.features.planReflectionCardEnabled)
+        assertTrue(decoded.features.votdHighlightEnabled)
+        assertFalse(decoded.features.licenseAttributionNoticesEnabled)
     }
 }

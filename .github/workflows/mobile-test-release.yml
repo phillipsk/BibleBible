@@ -26,7 +26,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/build.yml
+    with:
+      run_android_desktop: ${{ !startsWith(github.ref, 'refs/tags/testflight-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'ios') }}
+      run_ios: ${{ !startsWith(github.ref, 'refs/tags/play-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'android') }}
+
   google-play-internal:
+    needs: verify
     if: ${{ !startsWith(github.ref, 'refs/tags/testflight-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'ios') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -43,9 +50,6 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
-          IQ_BIBLE_KEY: ${{ secrets.IQ_BIBLE_API_KEY }}
-          API_BIBLE_KEY: ${{ secrets.API_BIBLE_KEY }}
           CLOUD_GATEWAY_URL: ${{ vars.CLOUD_GATEWAY_URL }}
         run: |
           python3 - <<'PY'
@@ -69,9 +73,6 @@ jobs:
               'ANDROID_RELEASE_KEY_ALIAS': os.environ['KEY_ALIAS'],
               'ANDROID_RELEASE_KEY_PASSWORD': os.environ['KEY_PASSWORD'],
               'CLOUD_GATEWAY_URL': os.environ.get('CLOUD_GATEWAY_URL') or 'https://biblebible-api-5jdy3d7zua-uc.a.run.app',
-              'GEMINI_API_KEY': os.environ.get('GEMINI_KEY', ''),
-              'IQ_BIBLE_API_KEY': os.environ.get('IQ_BIBLE_KEY', ''),
-              'api_key_api_bible': os.environ.get('API_BIBLE_KEY', ''),
           }
           (root / 'local.properties').write_text(''.join(f'{key}={escaped(value)}\n' for key, value in values.items()))
           PY
@@ -98,6 +99,7 @@ jobs:
             --release-name "$RELEASE_NAME"
 
   testflight:
+    needs: verify
     if: ${{ !startsWith(github.ref, 'refs/tags/play-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'android') }}
     runs-on: macos-26
     timeout-minutes: 45
@@ -113,9 +115,6 @@ jobs:
           P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
           P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
-          IQ_BIBLE_KEY: ${{ secrets.IQ_BIBLE_API_KEY }}
-          API_BIBLE_KEY: ${{ secrets.API_BIBLE_KEY }}
           CLOUD_GATEWAY_URL: ${{ vars.CLOUD_GATEWAY_URL }}
         run: |
           python3 - <<'PY'
@@ -129,9 +128,6 @@ jobs:
           (temp / 'AuthKey.p8').write_text(os.environ['ASC_PRIVATE_KEY'])
           values = {
               'CLOUD_GATEWAY_URL': os.environ.get('CLOUD_GATEWAY_URL') or 'https://biblebible-api-5jdy3d7zua-uc.a.run.app',
-              'GEMINI_API_KEY': os.environ.get('GEMINI_KEY', ''),
-              'IQ_BIBLE_API_KEY': os.environ.get('IQ_BIBLE_KEY', ''),
-              'api_key_api_bible': os.environ.get('API_BIBLE_KEY', ''),
           }
           pathlib.Path('local.properties').write_text(''.join(f'{key}={value}\n' for key, value in values.items()))
           PY

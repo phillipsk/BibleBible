@@ -52,10 +52,10 @@ import kotlinx.coroutines.isActive
  * Android developer options set animator_duration_scale = 0.
  */
 @Composable
-private fun GoldSpinningProgressIndicator(
+internal fun GoldSpinningProgressIndicator(
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFFFBD38D),
-    trackColor: Color = Color(0x28FBD38D),
+    color: Color = BibleTheme.colors.gold,
+    trackColor: Color = BibleTheme.colors.goldTrack,
     strokeWidth: Dp = 4.dp,
 ) {
     var elapsedMs by remember { mutableLongStateOf(0L) }
@@ -99,8 +99,8 @@ private fun GoldSpinningProgressIndicator(
 @Composable
 private fun GoldSlidingProgressBar(
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFFFBD38D),
-    trackColor: Color = Color(0x33FFFFFF),
+    color: Color = BibleTheme.colors.gold,
+    trackColor: Color = BibleTheme.colors.inactiveTrack,
 ) {
     var elapsedMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -137,15 +137,16 @@ private fun GoldSlidingProgressBar(
 }
 
 @Composable
-fun LoadingScreen(
+internal fun LoadingScreen(
     isAppStartup: Boolean = false,
     message: String? = null,
 ) {
+    val colors = BibleTheme.colors
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(color = if (isAppStartup) MaterialTheme.colors.surface else Color.Transparent)
+            .background(color = if (isAppStartup) colors.background else Color.Transparent)
             .testTag("loading_screen")
     ) {
         Column(
@@ -153,14 +154,14 @@ fun LoadingScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             GoldSpinningProgressIndicator(
-                color = Color(0xFFFBD38D),
+                color = colors.gold,
                 strokeWidth = 4.dp,
                 modifier = Modifier.size(44.dp),
             )
             if (!message.isNullOrBlank()) {
                 Text(
                     text = message,
-                    color = Color(0xFFE2E8F0),
+                    color = colors.onSurfaceSoft,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -170,7 +171,8 @@ fun LoadingScreen(
 }
 
 @Composable
-fun AiSummaryLoadingView(modifier: Modifier = Modifier) {
+internal fun AiSummaryLoadingView(modifier: Modifier = Modifier) {
+    val colors = BibleTheme.colors
     val transition = rememberInfiniteTransition(label = "ai_summary_shimmer")
     val shimmerX by transition.animateFloat(
         initialValue = -350f,
@@ -182,7 +184,7 @@ fun AiSummaryLoadingView(modifier: Modifier = Modifier) {
         label = "ai_shimmer_x",
     )
     val shimmerBrush = Brush.linearGradient(
-        colors = listOf(Color(0x14FFFFFF), Color(0x38FBD38D), Color(0x14FFFFFF)),
+        colors = listOf(colors.shimmerBase, colors.goldSoft, colors.shimmerBase),
         start = Offset(shimmerX, 0f),
         end = Offset(shimmerX + 320f, 160f),
     )
@@ -196,8 +198,8 @@ fun AiSummaryLoadingView(modifier: Modifier = Modifier) {
     ) {
         Card(
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, Color(0x44FBD38D)),
-            backgroundColor = Color(0xFF19304F),
+            border = BorderStroke(1.dp, colors.goldBorder),
+            backgroundColor = colors.cardBgElevated,
             elevation = 4.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -209,19 +211,19 @@ fun AiSummaryLoadingView(modifier: Modifier = Modifier) {
                     .padding(horizontal = 22.dp, vertical = 26.dp),
             ) {
                 GoldSpinningProgressIndicator(
-                    color = Color(0xFFFBD38D),
+                    color = colors.gold,
                     strokeWidth = 4.dp,
                     modifier = Modifier.size(44.dp),
                 )
                 Text(
                     text = "Generating AI summary…",
-                    color = Color(0xFFFBD38D),
+                    color = colors.gold,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 GoldSlidingProgressBar(
-                    color = Color(0xFFFBD38D),
-                    trackColor = Color(0x33FFFFFF),
+                    color = colors.gold,
+                    trackColor = colors.inactiveTrack,
                     modifier = Modifier
                         .fillMaxWidth(0.75f)
                         .height(4.dp)
@@ -244,7 +246,8 @@ fun AiSummaryLoadingView(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ScriptureShimmerLoading(modifier: Modifier = Modifier) {
+internal fun ScriptureShimmerLoading(modifier: Modifier = Modifier) {
+    val colors = BibleTheme.colors
     val transition = rememberInfiniteTransition(label = "scripture_shimmer")
     val shimmerX by transition.animateFloat(
         initialValue = -400f,
@@ -258,9 +261,9 @@ fun ScriptureShimmerLoading(modifier: Modifier = Modifier) {
 
     val shimmerBrush = Brush.linearGradient(
         colors = listOf(
-            Color(0x14FFFFFF),
-            Color(0x36FFFFFF),
-            Color(0x14FFFFFF),
+            colors.shimmerBase,
+            colors.shimmerHighlight,
+            colors.shimmerBase,
         ),
         start = Offset(shimmerX, 0f),
         end = Offset(shimmerX + 360f, 180f),

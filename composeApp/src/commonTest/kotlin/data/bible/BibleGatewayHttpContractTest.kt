@@ -3,19 +3,22 @@ package data.bible
 import data.AppHttpClientConfig
 import data.config.CloudSessionManager
 import data.createHttpClient
+import data.gemini.GeminiResponseDto
+import data.shorts.BiblicalShortsFeedDto
 import io.ktor.client.call.body
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.resources.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Exercises the production client configuration and typed Cloud Gateway requests without network. */
 class BibleGatewayHttpContractTest {
@@ -49,7 +52,7 @@ class BibleGatewayHttpContractTest {
             enableLogging = false,
         )
         try {
-            val verse = client.get(GetChapter(43, "3", "bsb")).body<List<BibleChapter>>().single()
+            val verse = client.getBibleChapter(43, "3", "bsb").body<List<BibleChapter>>().single()
             assertEquals("43003016", verse.id)
             assertEquals("16", verse.v)
             assertEquals("For God so loved the world", verse.t)
@@ -71,7 +74,7 @@ class BibleGatewayHttpContractTest {
             enableLogging = false,
         )
         try {
-            assertEquals(150L, client.get(GetChapterCount(19)).body<ChapterCount>().chapterCount)
+            assertEquals(150L, client.getChapterCount(19).body<ChapterCount>().chapterCount)
         } finally {
             client.close()
         }
@@ -102,5 +105,51 @@ class BibleGatewayHttpContractTest {
         } finally {
             client.close()
         }
+    }
+
+    @Test
+    fun generatedBackendContractFixturesDecodeAcrossAllCanonicalEndpoints() = runTest {
+        val json = Json { ignoreUnknownKeys = true }
+
+        val verses = json.decodeFromString<List<BibleChapter>>(GeneratedGatewayContractFixtures.CHAPTER_BSB_JSON)
+        assertEquals(3, verses.size)
+        assertTrue(verses.any { it.v == "16" && !it.t.isNullOrBlank() })
+
+        val count = json.decodeFromString<ChapterCount>(GeneratedGatewayContractFixtures.CHAPTER_COUNT_PSA_JSON)
+        assertEquals(150L, count.chapterCount)
+
+        val engine = MockEngine { request ->
+            assertEquals("/GetVerseOfTheDay", request.url.encodedPath)
+            respond(
+                GeneratedGatewayContractFixtures.VERSE_OF_THE_DAY_BBE_JSON,
+                HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = createHttpClient(
+            AppHttpClientConfig(baseUrl = "biblebible-api.example.run.app"),
+            engine = engine,
+            enableLogging = false,
+        )
+        try {
+            val daily = fetchDailyVerse("BBE", client)
+            assertEquals("BBE", daily.version)
+            assertFalse(daily.data.text.isBlank())
+        } finally {
+            client.close()
+        }
+
+        val shortsFeed = json.decodeFromString<BiblicalShortsFeedDto>(GeneratedGatewayContractFixtures.SHORTS_FEED_JSON)
+        assertEquals(2, shortsFeed.shorts.size)
+        shortsFeed.shorts.forEach { short ->
+            assertFalse(short.id.isBlank())
+            assertFalse(short.scriptureReference.isBlank())
+        }
+
+        val gemini = json.decodeFromString<GeminiResponseDto>(GeneratedGatewayContractFixtures.GEMINI_SUMMARY_JSON)
+        val summaryText = gemini.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text.orEmpty()
+        assertFalse(summaryText.isBlank())
+        assertFalse(summaryText.contains("---"))
+        assertFalse(summaryText.contains("\u2014"))
     }
 }

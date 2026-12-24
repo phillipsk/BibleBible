@@ -1,47 +1,51 @@
 package data.shorts
 
-import data.bible.GetBiblicalShorts
+import data.bible.getBiblicalShorts
 import data.config.CloudSessionManager
 import data.httpClientCloudGateway
+import email.kevinphillips.biblebible.security.ProtectedEndpoints
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.plugins.resources.get
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.math.ceil
 
 @Serializable
 internal data class BiblicalShortSceneDto(
-    val index: Int,
-    val startSeconds: Int,
-    val endSeconds: Int,
-    val heading: String,
-    val caption: String,
+    @SerialName("index") val index: Int,
+    @SerialName("startSeconds") val startSeconds: Int,
+    @SerialName("endSeconds") val endSeconds: Int,
+    @SerialName("heading") val heading: String,
+    @SerialName("caption") val caption: String,
 )
 
 @Serializable
 internal data class BiblicalShortDto(
-    val id: String,
-    val order: Int,
-    val title: String,
-    val category: String,
-    val durationSeconds: Int,
-    val scriptureReference: String,
-    val bookId: Int,
-    val bookUsfm: String,
-    val chapter: Int,
-    val verse: Int,
-    val keyVerseText: String,
-    val narrative: String,
-    val lesson: String,
-    val accentColorHex: String = "#3A5F8F",
-    val videoUrl: String = "",
-    val bodyDurationSeconds: Double? = null,
-    val promoEndCardSeconds: Double = 0.0,
-    val scene2StartSeconds: Int? = null,
-    val scenes: List<BiblicalShortSceneDto> = emptyList(),
+    @SerialName("id") val id: String,
+    @SerialName("order") val order: Int,
+    @SerialName("title") val title: String,
+    @SerialName("category") val category: String,
+    @SerialName("durationSeconds") val durationSeconds: Int,
+    @SerialName("scriptureReference") val scriptureReference: String,
+    @SerialName("bookId") val bookId: Int,
+    @SerialName("bookUsfm") val bookUsfm: String,
+    @SerialName("chapter") val chapter: Int,
+    @SerialName("verse") val verse: Int,
+    @SerialName("keyVerseText") val keyVerseText: String,
+    @SerialName("narrative") val narrative: String,
+    @SerialName("lesson") val lesson: String,
+    @SerialName("accentColorHex") val accentColorHex: String = "#3A5F8F",
+    @SerialName("priority") val priority: Int = 0,
+    @SerialName("publishedAt") val publishedAt: String? = null,
+    @SerialName("videoUrl") val videoUrl: String = "",
+    @SerialName("bodyDurationSeconds") val bodyDurationSeconds: Double? = null,
+    @SerialName("promoEndCardSeconds") val promoEndCardSeconds: Double = 0.0,
+    @SerialName("scene2StartSeconds") val scene2StartSeconds: Int? = null,
+    @SerialName("scenes") val scenes: List<BiblicalShortSceneDto> = emptyList(),
 ) {
     /**
      * Returns the playback timestamp (in seconds) right before a social promotional end card,
@@ -58,8 +62,13 @@ internal data class BiblicalShortDto(
         return null
     }
 
+    fun hasValidVideoStream(): Boolean {
+        val clean = videoUrl.trim()
+        return clean.startsWith("http://") || clean.startsWith("https://")
+    }
+
     fun effectiveInAppDurationSeconds(): Int =
-        inAppCutoffSeconds()?.toInt()?.coerceAtLeast(1) ?: durationSeconds.coerceAtLeast(1)
+        inAppCutoffSeconds()?.let { ceil(it).toInt() }?.coerceAtLeast(1) ?: durationSeconds.coerceAtLeast(1)
 
     fun effectiveScene2StartSeconds(): Int {
         val total = effectiveInAppDurationSeconds()
@@ -70,11 +79,11 @@ internal data class BiblicalShortDto(
 
 @Serializable
 internal data class BiblicalShortsFeedDto(
-    val schemaVersion: Int = 1,
-    val totalCount: Int = 10,
-    val maxDurationSeconds: Int = 30,
-    val categories: List<String> = emptyList(),
-    val shorts: List<BiblicalShortDto> = emptyList(),
+    @SerialName("schemaVersion") val schemaVersion: Int = 1,
+    @SerialName("totalCount") val totalCount: Int = 10,
+    @SerialName("maxDurationSeconds") val maxDurationSeconds: Int = 30,
+    @SerialName("categories") val categories: List<String> = emptyList(),
+    @SerialName("shorts") val shorts: List<BiblicalShortDto> = emptyList(),
 )
 
 internal val biblicalShortsCategories = listOf(
@@ -106,14 +115,14 @@ private fun shortItem(
     scene2StartSeconds: Int? = null,
     directVideoUrl: String = "",
 ): BiblicalShortDto {
-    val inAppDur = (bodyDurationSeconds?.toInt() ?: durationSeconds).coerceAtLeast(1)
+    val inAppDur = (bodyDurationSeconds?.takeIf { it > 0.0 }?.let { ceil(it).toInt() } ?: durationSeconds).coerceAtLeast(1)
     val split1 = (scene2StartSeconds ?: (inAppDur / 3)).coerceIn(1, (inAppDur - 1).coerceAtLeast(1))
     val split2 = maxOf(split1 + 2, (inAppDur * 2) / 3).coerceAtMost(inAppDur)
     val cleanBase = gatewayBaseUrl.trim().trimEnd('/')
     val resolvedVideoUrl = directVideoUrl.trim().ifEmpty {
         if (cleanBase.isNotEmpty() && !cleanBase.contains("unconfigured.invalid")) {
             val prefix = if ("://" in cleanBase) cleanBase else "https://$cleanBase"
-            "$prefix/v1/shorts/media/$id.mp4"
+            "$prefix${ProtectedEndpoints.shortsMediaPrefix()}$id.mp4"
         } else {
             ""
         }
@@ -659,22 +668,27 @@ internal class BiblicalShortsRepository(
     private val fallbackProvider: () -> List<BiblicalShortDto> = { defaultBiblicalShortsCatalog() },
 ) {
     private val mutex = Mutex()
-    private var cachedShorts: List<BiblicalShortDto>? = null
+    private var cachedRemoteShorts: List<BiblicalShortDto>? = null
+
+    fun peekCachedRemoteShorts(): List<BiblicalShortDto>? = cachedRemoteShorts
 
     suspend fun getShorts(forceRefresh: Boolean = false): List<BiblicalShortDto> = mutex.withLock {
         if (!forceRefresh) {
-            cachedShorts?.let { return@withLock it }
+            cachedRemoteShorts?.let { return@withLock it }
         }
-        val loaded = try {
+        try {
             val remote = fetch()
-            if (remote.shorts.isNotEmpty()) remote.shorts else fallbackProvider()
+            if (remote.shorts.isNotEmpty()) {
+                cachedRemoteShorts = remote.shorts
+                remote.shorts
+            } else {
+                cachedRemoteShorts ?: fallbackProvider()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            fallbackProvider()
+            cachedRemoteShorts ?: fallbackProvider()
         }
-        cachedShorts = loaded
-        loaded
     }
 
     fun filterByCategory(shorts: List<BiblicalShortDto>, category: String): List<BiblicalShortDto> {
@@ -689,7 +703,7 @@ internal class BiblicalShortsRepository(
 internal suspend fun fetchBiblicalShortsFeed(
     client: HttpClient = httpClientCloudGateway,
 ): BiblicalShortsFeedDto {
-    val response = client.get(GetBiblicalShorts())
+    val response = client.getBiblicalShorts()
     check(response.status.isSuccess()) {
         "Biblical Shorts unavailable (${response.status.value})."
     }

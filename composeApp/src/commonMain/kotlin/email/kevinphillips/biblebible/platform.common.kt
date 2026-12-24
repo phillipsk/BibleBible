@@ -3,9 +3,11 @@ package email.kevinphillips.biblebible
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-expect fun isDesktopPlatform(): Boolean
+internal expect fun isDesktopPlatform(): Boolean
 
-expect fun getPlatformName(): String
+internal expect fun getPlatformName(): String
+
+internal expect fun isDebugBuild(): Boolean
 
 @Composable
-expect fun SetSystemBarColor(darkColor: Color)
+internal expect fun SetSystemBarColor(darkColor: Color, isDarkTheme: Boolean = true)

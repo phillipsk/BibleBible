@@ -2,19 +2,32 @@ name: Build and test
 
 on:
   pull_request:
-  push:
-    branches: [main, build/refresh-stable-2026, "release/**", "validation/**"]
+    branches:
+      - "release/**"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      run_android_desktop:
+        description: Run desktop and Android build and host tests
+        required: false
+        type: boolean
+        default: true
+      run_ios:
+        description: Run iOS simulator framework build and tests
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
 
 jobs:
   desktop-and-android:
+    if: ${{ github.event_name != 'workflow_call' || inputs.run_android_desktop }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -23,6 +36,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify zero client secrets
         run: python3 tools/verify_no_client_secrets.py
+      - name: Verify store asset and icon gates
+        run: python3 tools/verify_store_assets.py
+      - name: Run store asset gate self-tests
+        run: python3 -m unittest tools/test_verify_store_assets.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -55,6 +72,7 @@ jobs:
           if-no-files-found: ignore
 
   ios-simulator:
+    if: ${{ github.event_name != 'workflow_call' || inputs.run_ios }}
     # Compose no longer publishes Intel iOS simulator artifacts.
     runs-on: macos-26
     timeout-minutes: 40
@@ -62,6 +80,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify zero client secrets
         run: python3 tools/verify_no_client_secrets.py
+      - name: Verify store asset and icon gates
+        run: python3 tools/verify_store_assets.py
+      - name: Run store asset gate self-tests
+        run: python3 -m unittest tools/test_verify_store_assets.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin

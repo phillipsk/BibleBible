@@ -6,22 +6,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.Composable
+import email.kevinphillips.biblebible.cache.DriverFactory
 
-actual fun isDesktopPlatform(): Boolean {
+internal actual fun isDesktopPlatform(): Boolean {
     return false
 }
 
-actual fun getPlatformName(): String = "android"
+internal actual fun getPlatformName(): String = "android"
+
+internal actual fun isDebugBuild(): Boolean {
+    val ctx = runCatching { DriverFactory.context }.getOrNull() ?: return true
+    return VotdNotificationReceiver.isDebugBuild(ctx)
+}
 
 @Composable
-actual fun SetSystemBarColor(darkColor: Color) {
+internal actual fun SetSystemBarColor(darkColor: Color, isDarkTheme: Boolean) {
     val activity = LocalContext.current as Activity
     activity.window.apply {
         navigationBarColor = darkColor.toArgb()
 
-        // Ensure icons are visible if using a dark color for the nav bar
         WindowInsetsControllerCompat(this, this.decorView).apply {
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightNavigationBars = !isDarkTheme
+            isAppearanceLightStatusBars = !isDarkTheme
         }
     }
 }

@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import data.shorts.BiblicalShortDto
+import data.shorts.ShortsPlaybackLogic
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive as coroutineIsActive
@@ -57,16 +58,22 @@ internal actual fun ShortsVideoPlayer(
     elapsedSeconds: Int,
     seekTargetSeconds: Int,
     seekRequestId: Int,
+    onPositionSecondsChanged: (Int) -> Unit,
+    onPlaybackError: () -> Unit,
     onLoopCompleted: () -> Unit,
     modifier: Modifier,
 ) {
     val streamUrl = shortItem.videoUrl.trim()
-    val hasValidStream = streamUrl.startsWith("http://") || streamUrl.startsWith("https://")
+    val hasValidStream = shortItem.hasValidVideoStream()
     var videoReady by remember(shortItem.id, streamUrl) { mutableStateOf(false) }
     var exoPlayerRef by remember(shortItem.id, streamUrl) { mutableStateOf<ExoPlayer?>(null) }
+    val latestOnPositionSecondsChanged by rememberUpdatedState(onPositionSecondsChanged)
+    val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
     val latestOnLoopCompleted by rememberUpdatedState(onLoopCompleted)
     val latestIsActive by rememberUpdatedState(isActive)
     val latestIsPaused by rememberUpdatedState(isPaused)
+    val cutoffMs = shortItem.inAppCutoffSeconds()?.let { (it * 1000.0).toLong() }
+    val maxDurationSeconds = shortItem.effectiveInAppDurationSeconds()
 
     LaunchedEffect(seekRequestId, isActive) {
         if (seekRequestId > 0 && isActive && videoReady) {
@@ -76,19 +83,38 @@ internal actual fun ShortsVideoPlayer(
         }
     }
 
-    LaunchedEffect(isActive, isPaused, videoReady, shortItem.id) {
-        val cutoffMs = shortItem.inAppCutoffSeconds()?.let { (it * 1000.0).toLong() } ?: return@LaunchedEffect
-        if (!isActive || isPaused || !videoReady || cutoffMs <= 0L) return@LaunchedEffect
+    LaunchedEffect(isActive, isPaused, videoReady, shortItem.id, streamUrl, cutoffMs, maxDurationSeconds) {
+        if (!isActive || isPaused || !videoReady) return@LaunchedEffect
+        var lastReportedSec = -1
+        var awaitingLoopReset = false
         while (coroutineIsActive) {
             val player = exoPlayerRef
             if (player != null) {
                 val posMs = runCatching {
                     if (player.isPlaying) player.currentPosition else -1L
                 }.getOrDefault(-1L)
-                if (posMs >= cutoffMs) {
-                    runCatching { player.seekTo(0L) }
-                    latestOnLoopCompleted()
-                    delay(400L)
+                if (posMs >= 0L) {
+                    if (cutoffMs != null && cutoffMs > 0L) {
+                        if (awaitingLoopReset && posMs < (cutoffMs - 500L).coerceAtLeast(0L)) {
+                            awaitingLoopReset = false
+                        }
+                        if (!awaitingLoopReset && posMs >= cutoffMs) {
+                            awaitingLoopReset = true
+                            runCatching { player.seekTo(0L) }
+                            lastReportedSec = 0
+                            latestOnPositionSecondsChanged(0)
+                            latestOnLoopCompleted()
+                            delay(400L)
+                            continue
+                        }
+                    }
+                    if (!awaitingLoopReset) {
+                        val posSec = ShortsPlaybackLogic.clampPositionSeconds(posMs, maxDurationSeconds)
+                        if (posSec != lastReportedSec) {
+                            lastReportedSec = posSec
+                            latestOnPositionSecondsChanged(posSec)
+                        }
+                    }
                 }
             }
             delay(120L)
@@ -218,6 +244,7 @@ internal actual fun ShortsVideoPlayer(
                                                 latestIsActive &&
                                                 !latestIsPaused
                                             ) {
+                                                latestOnPositionSecondsChanged(0)
                                                 latestOnLoopCompleted()
                                             }
                                         }
@@ -229,6 +256,7 @@ internal actual fun ShortsVideoPlayer(
                                                 tag = "ShortsVideo",
                                             )
                                             videoReady = false
+                                            latestOnPlaybackError()
                                         }
                                     })
                                     setMediaItem(MediaItem.fromUri(streamUrl))

@@ -48,6 +48,7 @@ import data.bible.DailyVerseRepository
 import data.bible.bibleBooksFull
 import data.bible.dailyVerseRepository
 import data.bible.utcToday
+import data.config.CloudSessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
@@ -107,6 +108,10 @@ internal fun rememberDailyVerse(
         }
         try {
             val loaded = repository.get(version, refresh = refreshing)
+            if (refreshing) {
+                BibleState.clearHighlightedVerse()
+            }
+            BibleState.setActiveDailyVerse(loaded)
             holdMinimum()
             AnalyticsTracker.track(
                 name = "votd_loaded",
@@ -165,11 +170,12 @@ internal fun VerseOfTheDayCard(
     modifier: Modifier = Modifier,
     refreshing: Boolean = false,
 ) {
+    val colors = BibleTheme.colors
     val cardBrush = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFF19304F),
-            Color(0xFF24426B),
-            Color(0xFF2F5380),
+            colors.votdBrushStart,
+            colors.votdBrushMid,
+            colors.votdBrushEnd,
         )
     )
     val readyVerse = (state as? DailyVerseState.Ready)?.verse
@@ -209,26 +215,26 @@ internal fun VerseOfTheDayCard(
             ),
         shape = RoundedCornerShape(20.dp),
         elevation = 4.dp,
-        border = BorderStroke(1.dp, Color(0x44FBD38D)),
-        backgroundColor = Color(0xFF19304F),
+        border = BorderStroke(1.dp, colors.goldBorder),
+        backgroundColor = colors.votdBrushStart,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(cardBrush)
-                .refreshSheen(active = refreshing || freshPasses, loading = refreshing)
+                .refreshSheen(active = refreshing || freshPasses, loading = refreshing, gold = colors.gold)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0x2AFBD38D),
+                color = colors.goldSoft,
                 elevation = 0.dp,
             ) {
                 Text(
                     text = "Verse of the Day",
                     style = MaterialTheme.typography.subtitle2.copy(
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         letterSpacing = 0.6.sp,
@@ -239,23 +245,23 @@ internal fun VerseOfTheDayCard(
             when (state) {
                 DailyVerseState.Loading -> {
                     LinearProgressIndicator(
-                        color = Color(0xFFFBD38D),
-                        backgroundColor = Color(0x33FFFFFF),
+                        color = colors.gold,
+                        backgroundColor = colors.inactiveTrack,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
                         "Loading today’s verse…",
-                        style = MaterialTheme.typography.body2.copy(color = Color(0xFFCBD5E1)),
+                        style = MaterialTheme.typography.body2.copy(color = colors.onSurfaceMuted),
                     )
                 }
 
                 DailyVerseState.Unavailable -> {
                     Text(
                         "Today’s verse couldn’t be loaded. You can still browse the books below.",
-                        style = MaterialTheme.typography.body2.copy(color = Color(0xFFE2E8F0)),
+                        style = MaterialTheme.typography.body2.copy(color = colors.onSurfaceSoft),
                     )
                     TextButton(onClick = onRetry) {
-                        Text("Try again", color = Color(0xFFFBD38D), fontWeight = FontWeight.Bold)
+                        Text("Try again", color = colors.gold, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -268,7 +274,7 @@ internal fun VerseOfTheDayCard(
                         Text(
                             verse.text,
                             style = MaterialTheme.typography.body1.copy(
-                                color = Color.White,
+                                color = colors.onSurface,
                                 lineHeight = 23.sp,
                             ),
                             modifier = Modifier.fillMaxWidth()
@@ -285,7 +291,7 @@ internal fun VerseOfTheDayCard(
                         Text(
                             "$book ${verse.chapter}:${verse.verse} · $version",
                             style = MaterialTheme.typography.caption.copy(
-                                color = Color(0xFFFBD38D),
+                                color = colors.gold,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                             ),
@@ -293,8 +299,24 @@ internal fun VerseOfTheDayCard(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Read chapter",
-                            tint = Color(0xFFFBD38D),
+                            tint = colors.gold,
                             modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    val versionMeta = BibleState.versionMetadata(version)
+                    if (CloudSessionManager.licenseAttributionNoticesEnabled && versionMeta?.isLicensed == true) {
+                        val attributionText = versionMeta.copyright?.trim().orEmpty()
+                            .ifEmpty { "$version · Licensed via api.bible" }
+                        Text(
+                            text = attributionText,
+                            style = MaterialTheme.typography.caption.copy(
+                                color = colors.onSurfaceMuted,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("votd_licensed_attribution"),
                         )
                     }
                 }
@@ -308,7 +330,7 @@ internal fun VerseOfTheDayCard(
 private const val FreshSheenPasses = 2L
 private const val FreshSheenPassMillis = 1600L
 
-private fun Modifier.refreshSheen(active: Boolean, loading: Boolean): Modifier = if (!active) this else composed {
+private fun Modifier.refreshSheen(active: Boolean, loading: Boolean, gold: Color): Modifier = if (!active) this else composed {
     var time by remember { mutableLongStateOf(0L) }
     var start by remember(loading) { mutableLongStateOf(-1L) }
     val period = if (loading) 1200L else FreshSheenPassMillis
@@ -343,11 +365,11 @@ private fun Modifier.refreshSheen(active: Boolean, loading: Boolean): Modifier =
                 (0x14 / 255f) * (1f - totalProgress) * (1f - totalProgress)
             }
             if (tintAlpha > 0f) {
-                drawRect(Color(0xFFFBD38D).copy(alpha = tintAlpha))
+                drawRect(gold.copy(alpha = tintAlpha))
             }
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, Color(0x48FBD38D), Color.Transparent),
+                    colors = listOf(Color.Transparent, gold.copy(alpha = 0.28f), Color.Transparent),
                     startX = x - size.width * 0.3f,
                     endX = x + size.width * 0.3f,
                 ),

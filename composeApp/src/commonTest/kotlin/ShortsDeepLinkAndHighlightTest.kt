@@ -1,10 +1,13 @@
 import data.notifications.findVerseCharacterRange
 import data.notifications.parseVerseRange
 import data.shorts.BiblicalShortDto
+import data.shorts.defaultBiblicalShortsCatalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ShortsDeepLinkAndHighlightTest {
 
@@ -73,11 +76,35 @@ class ShortsDeepLinkAndHighlightTest {
 
         val withExplicitBody = base.copy(bodyDurationSeconds = 17.67, promoEndCardSeconds = 2.5, scene2StartSeconds = 7)
         assertEquals(17.67, withExplicitBody.inAppCutoffSeconds())
-        assertEquals(17, withExplicitBody.effectiveInAppDurationSeconds())
+        assertEquals(18, withExplicitBody.effectiveInAppDurationSeconds())
         assertEquals(7, withExplicitBody.effectiveScene2StartSeconds())
+
+        val withExactIntegerBody = base.copy(bodyDurationSeconds = 18.0, promoEndCardSeconds = 2.5)
+        assertEquals(18.0, withExactIntegerBody.inAppCutoffSeconds())
+        assertEquals(18, withExactIntegerBody.effectiveInAppDurationSeconds())
 
         val withPromoSubtraction = base.copy(promoEndCardSeconds = 2.5)
         assertEquals(17.5, withPromoSubtraction.inAppCutoffSeconds())
-        assertEquals(17, withPromoSubtraction.effectiveInAppDurationSeconds())
+        assertEquals(18, withPromoSubtraction.effectiveInAppDurationSeconds())
+
+        assertFalse(base.hasValidVideoStream())
+        assertTrue(base.copy(videoUrl = "https://storage.googleapis.com/example/clip.mp4").hasValidVideoStream())
+    }
+
+    @Test
+    fun defaultCatalogEffectiveDurationNeverTruncatesBodyDuration() {
+        defaultBiblicalShortsCatalog().forEach { shortItem ->
+            val body = shortItem.bodyDurationSeconds ?: return@forEach
+            val effective = shortItem.effectiveInAppDurationSeconds()
+            assertTrue(
+                effective >= body,
+                "effectiveInAppDurationSeconds ($effective) truncated bodyDurationSeconds ($body) for ${shortItem.id}",
+            )
+            assertEquals(
+                effective,
+                shortItem.scenes.last().endSeconds,
+                "Final storyboard scene endSeconds should match effective duration for ${shortItem.id}",
+            )
+        }
     }
 }

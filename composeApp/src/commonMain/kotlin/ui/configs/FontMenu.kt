@@ -28,6 +28,7 @@ import data.appPrefs.updateUserPreferences
 import data.bible.BibleState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -44,6 +45,7 @@ internal fun FontSizeSlider(
         sliderPosition = BibleState.selectedFontSize
     }
 
+    val colors = BibleTheme.colors
     Row(
         modifier = Modifier.padding(horizontal = 4.dp).wrapContentWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -54,7 +56,7 @@ internal fun FontSizeSlider(
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp,
             letterSpacing = 1.5.sp,
-            color = Color(0xFFFBD38D),
+            color = colors.gold,
         )
         Slider(
             modifier = Modifier.width(180.dp),
@@ -78,9 +80,9 @@ internal fun FontSizeSlider(
                 }
             },
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFFBD38D),
-                activeTrackColor = Color(0xFFFBD38D),
-                inactiveTrackColor = Color(0x33FFFFFF),
+                thumbColor = colors.gold,
+                activeTrackColor = colors.gold,
+                inactiveTrackColor = colors.inactiveTrack,
             ),
             valueRange = fontSizes.first()..fontSizes.last(),
         )

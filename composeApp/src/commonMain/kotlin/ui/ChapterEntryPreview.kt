@@ -24,8 +24,9 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun ChapterEntryPreview(bookName: String, chapter: Int, showGenesisVerse: Boolean, progress: () -> Float) {
-    val background = MaterialTheme.colors.background
-    val tint = MaterialTheme.colors.primary
+    val background = BibleTheme.colors.background
+    val tint = BibleTheme.colors.gold
+    val highlightLine = BibleTheme.colors.goldBorder
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -52,7 +53,7 @@ internal fun ChapterEntryPreview(bookName: String, chapter: Int, showGenesisVers
                 drawContent()
                 if (glass > 0f) {
                     drawLine(
-                        color = Color.White.copy(alpha = glass * 0.38f),
+                        color = highlightLine.copy(alpha = glass * 0.55f),
                         start = Offset.Zero,
                         end = Offset(size.width, 0f),
                         strokeWidth = 1.dp.toPx(),
