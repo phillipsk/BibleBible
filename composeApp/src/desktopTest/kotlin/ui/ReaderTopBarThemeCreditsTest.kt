@@ -9,8 +9,10 @@ import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.rememberBottomSheetScaffoldState
 import androidx.compose.material.rememberBottomSheetState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +20,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import data.appPrefs.AppThemeMode
 import data.appPrefs.ThemePrefs
 import data.bible.BibleChapter
@@ -36,6 +40,8 @@ import ui.configs.ChapterTopBar
 import ui.configs.computeScaledTopBarSizes
 import ui.configs.resolveReaderRow2Visibility
 import ui.configs.resolveTranslationCredits
+import ui.parallel.ParallelQuickPeekSheet
+import ui.parallel.ParallelScripturesView
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -301,5 +307,153 @@ class ReaderTopBarThemeCreditsTest {
         onNodeWithTag("chapter_quiet_attribution_line").performClick()
         waitForIdle()
         onNodeWithTag("translation_credits_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun warmLightUsesSoftLinenPalette() {
+        assertEquals(Color(0xFFF4EFE6), WarmLightBibleColors.background)
+        assertEquals(Color(0xFFEFEAE0), WarmLightBibleColors.topBarBg)
+        assertEquals(Color(0xFF825206), WarmLightBibleColors.gold)
+        assertEquals(Color(0xFFA32C2C), WarmLightBibleColors.coral)
+    }
+
+    @Test
+    fun quickPeekInteractiveTargetsMeet48dpMinimum() = runComposeUiTest {
+        val sampleChapter = BibleChapterUIState(
+            id = "43:3:niv",
+            bookId = 43,
+            chapterId = 3,
+            text = "[16] For God so loved the world.",
+            chapterList = listOf(3L),
+            version = "NIV",
+            verses = listOf(
+                BibleChapter(id = "43003016", b = "43", c = "3", v = "16", t = "For God so loved the world."),
+            ),
+        )
+        setContent {
+            BibleBibleTheme(themeMode = AppThemeMode.LIGHT) {
+                Box(modifier = Modifier.size(390.dp, 844.dp)) {
+                    ParallelQuickPeekSheet(
+                        bookName = "John",
+                        chapter = 3,
+                        verseNumber = 16,
+                        versions = listOf("NIV", "KJV"),
+                        availableVersions = testVersions,
+                        chaptersByVersion = mapOf("NIV" to sampleChapter, "KJV" to sampleChapter.copy(version = "KJV")),
+                        loadingVersions = emptySet(),
+                        errorsByVersion = emptyMap(),
+                        isWideLayout = false,
+                        isFullParallelActive = false,
+                        canStepPrev = true,
+                        canStepNext = true,
+                        selectedFontSize = 22f,
+                        onStepVerse = {},
+                        onSelectCompanionVersion = {},
+                        onOpenFullParallel = {},
+                        onRetryVersion = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        listOf(
+            "quick_peek_prev_verse",
+            "quick_peek_next_verse",
+            "quick_peek_open_full_parallel",
+            "quick_peek_close_btn",
+            "quick_peek_chip_NIV",
+        ).forEach { tag ->
+            val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue(bounds.height >= 48.dp, "Expected $tag height >= 48.dp, got ${bounds.height}")
+        }
+    }
+
+    @Test
+    fun parallelSplitDividerAndTabletColumnSwapMeet48dpMinimum() = runComposeUiTest {
+        val sampleChapter = BibleChapterUIState(
+            id = "43:3:niv",
+            bookId = 43,
+            chapterId = 3,
+            text = "[1] In the beginning.",
+            chapterList = listOf(3L),
+            version = "NIV",
+            verses = listOf(
+                BibleChapter(id = "43003001", b = "43", c = "3", v = "1", t = "In the beginning."),
+            ),
+        )
+        setContent {
+            BibleBibleTheme(themeMode = AppThemeMode.LIGHT) {
+                Box(modifier = Modifier.size(390.dp, 800.dp)) {
+                    ParallelScripturesView(
+                        primaryChapter = sampleChapter,
+                        secondaryChapter = sampleChapter.copy(version = "KJV"),
+                        primaryVersion = "NIV",
+                        secondaryVersion = "KJV",
+                        secondaryLoading = false,
+                        secondaryError = null,
+                        splitRatio = 0.5f,
+                        syncEnabled = true,
+                        selectedFontSize = 22f,
+                        onFontSizeChanged = {},
+                        onSplitRatioChange = {},
+                        onSplitRatioCommit = {},
+                        onToggleSync = {},
+                        onSwapVersions = {},
+                        onRetrySecondary = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        listOf("parallel_split_divider", "parallel_sync_toggle", "parallel_divider_swap_btn").forEach { tag ->
+            val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue(bounds.height >= 48.dp, "Expected $tag height >= 48.dp, got ${bounds.height}")
+        }
+    }
+
+    @Test
+    fun parallelTabletColumnHeaderSwapMeets56x48dpMinimum() = runComposeUiTest {
+        val sampleChapter = BibleChapterUIState(
+            id = "43:3:niv",
+            bookId = 43,
+            chapterId = 3,
+            text = "[1] In the beginning.",
+            chapterList = listOf(3L),
+            version = "NIV",
+            verses = listOf(
+                BibleChapter(id = "43003001", b = "43", c = "3", v = "1", t = "In the beginning."),
+            ),
+        )
+        setContent {
+            BibleBibleTheme(themeMode = AppThemeMode.LIGHT) {
+                Box(modifier = Modifier.size(720.dp, 800.dp)) {
+                    ParallelScripturesView(
+                        primaryChapter = sampleChapter,
+                        secondaryChapter = sampleChapter.copy(version = "KJV"),
+                        primaryVersion = "NIV",
+                        secondaryVersion = "KJV",
+                        secondaryLoading = false,
+                        secondaryError = null,
+                        splitRatio = 0.5f,
+                        syncEnabled = true,
+                        selectedFontSize = 22f,
+                        onFontSizeChanged = {},
+                        onSplitRatioChange = {},
+                        onSplitRatioCommit = {},
+                        onToggleSync = {},
+                        onSwapVersions = {},
+                        onRetrySecondary = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        val swapBounds = onNodeWithTag("parallel_columns_swap_btn").getUnclippedBoundsInRoot()
+        assertTrue(swapBounds.height >= 48.dp, "Expected swap height >= 48.dp, got ${swapBounds.height}")
+        assertTrue(swapBounds.width >= 56.dp, "Expected swap width >= 56.dp, got ${swapBounds.width}")
     }
 }

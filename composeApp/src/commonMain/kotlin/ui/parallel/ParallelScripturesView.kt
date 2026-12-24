@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -103,8 +105,6 @@ import kotlin.math.roundToInt
 private val ParallelGold = Color(0xFFFBD38D)
 private val ParallelCoral = Color(0xFFF48B8B)
 private val ParallelBodyText = Color(0xFFF1F5F9)
-private val ParallelPaneHeaderBg = Color(0xFF141F32)
-private val ParallelDividerBg = Color(0xFF18253A)
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
@@ -578,7 +578,7 @@ private fun ParallelSplitView(
         bottomThresholdPx = bottomThresholdPx,
     )
 
-    val dividerHeight = 32.dp
+    val dividerHeight = 48.dp
     val clampedRatio = splitRatio.coerceIn(PARALLEL_SPLIT_RATIO_MIN, PARALLEL_SPLIT_RATIO_MAX)
 
     BoxWithConstraints(
@@ -652,52 +652,75 @@ private fun ParallelSplitView(
                             },
                         )
                     }
-                    .padding(horizontal = 10.dp)
+                    .padding(horizontal = 6.dp)
                     .testTag("parallel_split_divider"),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (syncEnabled) colors.goldSoft else colors.chipBg,
-                    border = BorderStroke(1.dp, if (syncEnabled) colors.gold else colors.chipBorder),
-                    elevation = 0.dp,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .widthIn(min = 78.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(onClick = onToggleSync)
                         .testTag("parallel_sync_toggle"),
                 ) {
-                    Text(
-                        text = if (syncEnabled) "Sync: On" else "Sync: Off",
-                        color = if (syncEnabled) colors.gold else colors.onSurfaceSoft,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (syncEnabled) colors.goldSoft else colors.chipBg,
+                        border = BorderStroke(1.dp, if (syncEnabled) colors.gold else colors.chipBorder),
+                        elevation = 0.dp,
+                    ) {
+                        Text(
+                            text = if (syncEnabled) "Sync: On" else "Sync: Off",
+                            color = if (syncEnabled) colors.gold else colors.onSurfaceSoft,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 46.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.gold),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 34.dp, height = 2.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.goldBorder),
                     )
                 }
 
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(width = 40.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(colors.gold),
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = colors.goldSoft,
-                    border = BorderStroke(1.dp, colors.goldBorder),
-                    elevation = 0.dp,
-                    modifier = Modifier
+                        .widthIn(min = 78.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(onClick = onSwapVersions)
                         .testTag("parallel_divider_swap_btn"),
                 ) {
-                    Text(
-                        text = "Swap ⇄",
-                        color = colors.gold,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.goldSoft,
+                        border = BorderStroke(1.dp, colors.goldBorder),
+                        elevation = 0.dp,
+                    ) {
+                        Text(
+                            text = "Swap ⇄",
+                            color = colors.gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
 
@@ -905,7 +928,8 @@ private fun ParallelColumnsView(
                         strokeWidth = 1.dp.toPx(),
                     )
                 }
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .heightIn(min = 54.dp)
+                .padding(horizontal = 16.dp, vertical = 3.dp)
                 .testTag("parallel_columns_header"),
         ) {
             Row(
@@ -923,23 +947,29 @@ private fun ParallelColumnsView(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = colors.goldSoft,
-                border = BorderStroke(1.dp, colors.gold),
-                elevation = 0.dp,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .widthIn(min = 56.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .clickable(onClick = onSwapVersions)
                     .testTag("parallel_columns_swap_btn"),
             ) {
-                Text(
-                    text = "⇄",
-                    color = colors.gold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = colors.goldSoft,
+                    border = BorderStroke(1.dp, colors.gold),
+                    elevation = 0.dp,
+                ) {
+                    Text(
+                        text = "⇄",
+                        color = colors.gold,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -981,23 +1011,29 @@ private fun ParallelColumnsView(
                     fontSize = 12.5.sp,
                     modifier = Modifier.weight(1f),
                 )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.goldSoft,
-                    border = BorderStroke(1.dp, colors.gold),
-                    elevation = 0.dp,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .widthIn(min = 56.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onRetrySecondary)
                         .testTag("parallel_secondary_retry_btn"),
                 ) {
-                    Text(
-                        text = "Retry",
-                        color = colors.gold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.goldSoft,
+                        border = BorderStroke(1.dp, colors.gold),
+                        elevation = 0.dp,
+                    ) {
+                        Text(
+                            text = "Retry",
+                            color = colors.gold,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1374,23 +1410,29 @@ private fun ParallelPaneScrollBody(
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = BibleTheme.colors.goldSoft,
-                            border = BorderStroke(1.dp, BibleTheme.colors.gold),
-                            elevation = 0.dp,
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .widthIn(min = 56.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onRetry)
                                 .testTag("parallel_secondary_retry_btn"),
                         ) {
-                            Text(
-                                text = "Retry",
-                                color = BibleTheme.colors.gold,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BibleTheme.colors.goldSoft,
+                                border = BorderStroke(1.dp, BibleTheme.colors.gold),
+                                elevation = 0.dp,
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = BibleTheme.colors.gold,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
                         }
                     }
                 }
