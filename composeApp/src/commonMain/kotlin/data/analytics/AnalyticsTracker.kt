@@ -5,6 +5,7 @@ import data.httpClientCloudGateway
 import data.shorts.BiblicalShortDto
 import data.shorts.platformShortsPrefsBacking
 import email.kevinphillips.biblebible.getPlatformName
+import email.kevinphillips.biblebible.isDebugBuild
 import email.kevinphillips.biblebible.security.ProtectedEndpoints
 import io.github.aakira.napier.Napier
 import io.ktor.client.HttpClient
@@ -73,7 +74,7 @@ internal object AnalyticsTracker {
     private val history = mutableListOf<AnalyticsEventDto>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    internal var remoteDispatchEnabled: Boolean = true
+    internal var remoteDispatchEnabled: Boolean = !isDebugBuild()
     private val workerJob: Job by lazy {
         scope.launch {
             while (true) {
@@ -387,6 +388,7 @@ internal object AnalyticsTracker {
                     url(endpoint)
                     header(ProtectedEndpoints.headerClientPlatform(), platformName)
                     header(ProtectedEndpoints.headerClientDeviceId(), resolveDeviceId())
+                    header("X-Client-Build-Type", if (isDebugBuild()) "debug" else "release")
                     contentType(ContentType.Application.Json)
                     setBody(AnalyticsBatchRequestDto(batch))
                 }
@@ -415,7 +417,7 @@ internal object AnalyticsTracker {
             }
             pendingQueue.clear()
             history.clear()
-            remoteDispatchEnabled = true
+            remoteDispatchEnabled = !isDebugBuild()
         }
     }
 }

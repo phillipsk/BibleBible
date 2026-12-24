@@ -72,11 +72,13 @@ class AnalyticsTrackerTest {
 
         var capturedPayload = ""
         var capturedDeviceHeader = ""
+        var capturedBuildTypeHeader = ""
         val mockClient = createHttpClient(
             AppHttpClientConfig(baseUrl = CloudSessionManager.gatewayHost),
             engine = MockEngine { request ->
                 assertEquals("/v1/analytics/events", request.url.encodedPath)
                 capturedDeviceHeader = request.headers["X-Client-Device-Id"] ?: ""
+                capturedBuildTypeHeader = request.headers["X-Client-Build-Type"] ?: ""
                 capturedPayload = request.body.toByteArray().decodeToString()
                 respond(
                     """{"status":"accepted","ingested":9,"totalEvents":9}""",
@@ -90,6 +92,7 @@ class AnalyticsTrackerTest {
             val flushedCount = AnalyticsTracker.flushNow(mockClient)
             assertEquals(9, flushedCount)
             assertEquals(AnalyticsTracker.deviceId, capturedDeviceHeader)
+            assertTrue(capturedBuildTypeHeader == "debug" || capturedBuildTypeHeader == "release")
             val decoded = Json.decodeFromString<AnalyticsBatchRequestDto>(capturedPayload)
             assertEquals(9, decoded.events.size)
             assertEquals("Genesis", decoded.events[2].properties["bookName"])
