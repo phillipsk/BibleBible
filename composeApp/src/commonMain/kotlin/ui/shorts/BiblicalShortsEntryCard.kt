@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import ui.BibleTheme
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -76,11 +77,12 @@ internal fun BiblicalShortsEntryCard(
         }
     }
 
+    val colors = BibleTheme.colors
     val cardBrush = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFF1E3A5F),
-            Color(0xFF2B4C7E),
-            Color(0xFF3A5F8F),
+            colors.shortsCardStart,
+            colors.shortsCardMid,
+            colors.shortsCardEnd,
         )
     )
 
@@ -116,8 +118,8 @@ internal fun BiblicalShortsEntryCard(
             },
         shape = RoundedCornerShape(20.dp),
         elevation = 4.dp,
-        border = BorderStroke(1.dp, Color(0x55FBD38D)),
-        backgroundColor = Color(0xFF1E3A5F),
+        border = BorderStroke(1.dp, colors.goldBorder),
+        backgroundColor = colors.shortsCardStart,
     ) {
         Row(
             modifier = Modifier
@@ -135,13 +137,13 @@ internal fun BiblicalShortsEntryCard(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(Color(0x33FBD38D)),
+                        .background(colors.goldSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = "Watch Biblical Shorts",
-                        tint = Color(0xFFFBD38D),
+                        tint = colors.gold,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -157,7 +159,7 @@ internal fun BiblicalShortsEntryCard(
                             text = "Biblical Words",
                             style = MaterialTheme.typography.subtitle1.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = colors.onSurface,
                                 fontSize = 16.sp,
                             ),
                         )
@@ -165,7 +167,7 @@ internal fun BiblicalShortsEntryCard(
                     Text(
                         text = "Short scripture moments to inspire your day",
                         style = MaterialTheme.typography.body2.copy(
-                            color = Color(0xFFDCE6F2),
+                            color = colors.onSurfaceSoft,
                             fontSize = 12.sp,
                         ),
                     )
@@ -180,12 +182,12 @@ internal fun BiblicalShortsEntryCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color(0x33FBD38D),
+                    color = colors.goldSoft,
                     elevation = 0.dp,
                 ) {
                     Text(
                         text = "Watch",
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -203,8 +205,8 @@ internal fun BiblicalShortsEntryCard(
                         onOpenShorts()
                     },
                     shape = RoundedCornerShape(50),
-                    color = Color(0xFF0F233D),
-                    border = BorderStroke(1.dp, Color(0x66FBD38D)),
+                    color = colors.arrowTrackBg,
+                    border = BorderStroke(1.dp, colors.goldBorder),
                     modifier = Modifier.testTag("biblical_shorts_entry_arrow"),
                 ) {
                     Row(
@@ -216,7 +218,7 @@ internal fun BiblicalShortsEntryCard(
                         Icon(
                             imageVector = Icons.Default.ArrowForward,
                             contentDescription = "Open Biblical Shorts",
-                            tint = Color(0xFFFBD38D),
+                            tint = colors.gold,
                             modifier = Modifier
                                 .size(20.dp)
                                 .offset {

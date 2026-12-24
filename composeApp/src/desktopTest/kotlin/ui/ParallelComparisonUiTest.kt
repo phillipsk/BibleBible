@@ -249,7 +249,7 @@ class ParallelComparisonUiTest {
 
         setContent {
             BibleBibleTheme {
-                Box(modifier = Modifier.size(if (useWide) 720.dp else 390.dp, 80.dp)) {
+                Box(modifier = Modifier.size(if (useWide) 720.dp else 390.dp, 140.dp)) {
                     ChapterTopBar(
                         showHomePage = false,
                         onBackClick = {},
@@ -261,7 +261,9 @@ class ParallelComparisonUiTest {
 
         waitForIdle()
         onNodeWithText("2 Chronicles").assertIsDisplayed()
-        onNodeWithTag("top_bar_version_rail").assertIsDisplayed()
+        onNodeWithTag("reader_topbar_row_1").assertIsDisplayed()
+        onNodeWithTag("reader_topbar_row_2").assertIsDisplayed()
+        onNodeWithTag("top_bar_version_pill").assertIsDisplayed()
         onNodeWithTag("top_bar_parallel_toggle").assertIsDisplayed()
 
         // On compact phone width (<600dp), top-bar compare toggle opens Mode D Quick-Peek.
@@ -273,39 +275,43 @@ class ParallelComparisonUiTest {
         waitForIdle()
         assertFalse(BibleState.isQuickPeekOpen)
 
-        // On wide tablet width (>=600dp), top-bar compare toggle activates Mode C and swaps cleanly.
+        // On wide tablet width (>=600dp), Option BC-2 collapses to one single 58dp row.
         useWide = true
         waitForIdle()
+        onNodeWithTag("reader_topbar_single_row").assertIsDisplayed()
+        onNodeWithTag("reader_topbar_row_2").assertDoesNotExist()
         onNodeWithTag("top_bar_parallel_toggle").performClick()
         waitForIdle()
         assertTrue(BibleState.isParallelModeActive)
-        onNodeWithTag("top_bar_version_rail").assertDoesNotExist()
+        onNodeWithTag("top_bar_version_pill").assertDoesNotExist()
         onNodeWithTag("top_bar_parallel_pair_chip").assertIsDisplayed()
-        onNodeWithText("NIV | KJV ⇄").assertIsDisplayed()
+        onNodeWithText("NIV | KJV").assertIsDisplayed()
         onNodeWithText("2 Chronicles").assertIsDisplayed()
 
-        // Open pair chip picker and select NIV as comparison -> auto-swaps to KJV | NIV
+        // Open version picker dialog and select NIV as comparison -> auto-swaps to KJV | NIV
         onNodeWithTag("top_bar_parallel_pair_chip").performClick()
         waitForIdle()
-        onNodeWithTag("parallel_picker_secondary_NIV").performClick()
+        onNodeWithTag("version_picker_tab_secondary").performClick()
+        waitForIdle()
+        onNodeWithTag("version_picker_row_NIV").performClick()
         waitForIdle()
         assertEquals("KJV", BibleState.selectedVersion)
         assertEquals("NIV", BibleState.resolvedSecondaryVersion())
-        onNodeWithText("KJV | NIV ⇄").assertIsDisplayed()
+        onNodeWithText("KJV | NIV").assertIsDisplayed()
 
-        // Re-open pair chip picker and select NIV as primary -> auto-swaps back to NIV | KJV
+        // Re-open version picker dialog and select NIV as primary -> auto-swaps back to NIV | KJV
         onNodeWithTag("top_bar_parallel_pair_chip").performClick()
         waitForIdle()
-        onNodeWithTag("parallel_picker_primary_NIV").performClick()
+        onNodeWithTag("version_picker_row_NIV").performClick()
         waitForIdle()
         assertEquals("NIV", BibleState.selectedVersion)
         assertEquals("KJV", BibleState.resolvedSecondaryVersion())
-        onNodeWithText("NIV | KJV ⇄").assertIsDisplayed()
+        onNodeWithText("NIV | KJV").assertIsDisplayed()
 
         onNodeWithTag("top_bar_parallel_toggle").performClick()
         waitForIdle()
         assertFalse(BibleState.isParallelModeActive)
-        onNodeWithTag("top_bar_version_rail").assertIsDisplayed()
+        onNodeWithTag("top_bar_version_pill").assertIsDisplayed()
     }
 
     @Test

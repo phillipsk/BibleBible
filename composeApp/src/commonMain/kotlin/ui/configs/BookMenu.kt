@@ -27,6 +27,7 @@ import data.analytics.AnalyticsTracker
 import data.bible.BibleState
 import data.bible.BookData
 import io.github.aakira.napier.Napier
+import ui.BibleTheme
 
 @Composable
 internal fun BookMenu(bookDataList: List<BookData>?) {
@@ -48,7 +49,7 @@ internal fun BookMenu(bookDataList: List<BookData>?) {
     Row(modifier = Modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = selectedBookData.abbreviation ?: "Gen",
-            style = MaterialTheme.typography.subtitle1.copy(fontSize = 14.sp, color = Color.White),
+            style = MaterialTheme.typography.subtitle1.copy(fontSize = 14.sp, color = BibleTheme.colors.onTopBar),
             modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }
         )
         IconButton(onClick = { expanded = !expanded }) {

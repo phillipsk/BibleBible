@@ -62,15 +62,18 @@ internal suspend fun getUserPreferences() {
                     )
                     withContext(Dispatchers.Main) {
                         BibleState.selectedFontSize = defaultFont
+                        BibleState.restorePersistedThemeMode()
                     }
                     Napier.v("init app load user prefs :: INSERT init load font=$defaultFont", tag = "AP8243")
                 } else {
                     withContext(Dispatchers.Main) {
                         BibleState.selectedFontSize = data[0].fontSize.toFloat()
                         BibleState.updateSelectedVersion(data[0].bibleVersion)
+                        BibleState.restorePersistedThemeMode()
                         Napier.v(
                             "getUserPreferences :: fontSize ${BibleState.selectedFontSize} " +
-                                    " bibleVersion :: ${BibleState.selectedVersion}",
+                                    " bibleVersion :: ${BibleState.selectedVersion}" +
+                                    " themeMode :: ${BibleState.themeMode}",
                             tag = "AP8243"
                         )
                     }

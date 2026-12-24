@@ -83,6 +83,7 @@ import data.search.SearchRepository
 import data.search.SearchResultUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 
 private val GoldAccent = Color(0xFFFBD38D)
 private val DeepNavy = Color(0xFF17293D)
@@ -102,6 +103,8 @@ internal fun InlineElasticSearchBox(
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     val focusManager = LocalFocusManager.current
     val active = isFocused || query.isNotEmpty()
     val quickPrompts = remember {
@@ -110,10 +113,10 @@ internal fun InlineElasticSearchBox(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = DeepNavy,
+        color = colors.inputBg,
         border = BorderStroke(
             width = if (active) 1.8.dp else 1.4.dp,
-            color = if (active) GoldAccent else Color(0x88FBD38D),
+            color = if (active) goldAccent else colors.goldBorder,
         ),
         elevation = if (active) 6.dp else 3.dp,
         modifier = modifier
@@ -137,14 +140,14 @@ internal fun InlineElasticSearchBox(
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = "Search Bible",
-                    tint = GoldAccent,
+                    tint = goldAccent,
                     modifier = Modifier.size(22.dp),
                 )
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
                             text = "Book, verse (John 3:16), topic, or mood...",
-                            color = Color(0xFF94A3B8),
+                            color = colors.onSurfaceMuted,
                             fontSize = 15.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -155,11 +158,11 @@ internal fun InlineElasticSearchBox(
                         onValueChange = onQueryChange,
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = colors.onSurface,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        cursorBrush = SolidColor(GoldAccent),
+                        cursorBrush = SolidColor(goldAccent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         modifier = Modifier
@@ -174,14 +177,14 @@ internal fun InlineElasticSearchBox(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color(0x28FFFFFF))
+                            .background(colors.chipBgStrong)
                             .clickable { onQueryChange("") }
                             .testTag("inline_search_clear_btn"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Clear search",
-                            tint = GoldAccent,
+                            tint = goldAccent,
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -189,7 +192,7 @@ internal fun InlineElasticSearchBox(
                 if (active) {
                     Text(
                         text = "Done",
-                        color = GoldAccent,
+                        color = goldAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
@@ -215,13 +218,13 @@ internal fun InlineElasticSearchBox(
                         Surface(
                             onClick = { onQueryChange(label) },
                             shape = RoundedCornerShape(50),
-                            color = Color(0x1EFBD38D),
-                            border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+                            color = colors.goldSoft,
+                            border = BorderStroke(1.dp, colors.goldBorder),
                             elevation = 0.dp,
                         ) {
                             Text(
                                 text = label,
-                                color = GoldAccent,
+                                color = goldAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -281,6 +284,8 @@ internal fun InlineElasticSearchResults(
     val showTopics = (activeFilter == SearchFilterTab.ALL || activeFilter == SearchFilterTab.TOPICS || activeFilter == SearchFilterTab.VERSES) &&
         CloudSessionManager.searchMasonryTopicsEnabled
 
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
@@ -298,14 +303,14 @@ internal fun InlineElasticSearchResults(
                 Surface(
                     onClick = { activeFilter = tab },
                     shape = RoundedCornerShape(50),
-                    color = if (selected) GoldAccent else Color(0x16FFFFFF),
-                    border = if (selected) null else BorderStroke(1.dp, Color(0x33FBD38D)),
+                    color = if (selected) goldAccent else colors.chipBg,
+                    border = if (selected) null else BorderStroke(1.dp, colors.goldBorder),
                     elevation = 0.dp,
                     modifier = Modifier.testTag("spotlight_filter_${tab.name.lowercase()}"),
                 ) {
                     Text(
                         text = tab.label,
-                        color = if (selected) Color(0xFF09111E) else Color(0xFFE2E8F0),
+                        color = if (selected) colors.onAccent else colors.onSurfaceSoft,
                         fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -316,8 +321,8 @@ internal fun InlineElasticSearchResults(
 
         if (searchState.isLoadingCloud) {
             LinearProgressIndicator(
-                color = GoldAccent,
-                backgroundColor = Color(0x22FBD38D),
+                color = goldAccent,
+                backgroundColor = colors.goldTrack,
                 modifier = Modifier.fillMaxWidth().height(2.dp),
             )
         }
@@ -402,8 +407,8 @@ internal fun InlineElasticSearchResults(
         if (!hasAnyResults && !searchState.isLoadingCloud) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0x16FFFFFF),
-                border = BorderStroke(1.dp, Color(0x28FBD38D)),
+                color = colors.chipBg,
+                border = BorderStroke(1.dp, colors.goldBorder),
                 modifier = Modifier.fillMaxWidth().testTag("search_empty_results"),
             ) {
                 Column(
@@ -412,13 +417,13 @@ internal fun InlineElasticSearchResults(
                 ) {
                     Text(
                         text = "No exact matches yet for \"$clean\"",
-                        color = Color.White,
+                        color = colors.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Try a book name (John, Psalms), a topic (Peace, Grace, Wisdom), or a verse reference (Philippians 4:6).",
-                        color = Color(0xFFCBD5E1),
+                        color = colors.onSurfaceMuted,
                         fontSize = 12.5.sp,
                     )
                 }
@@ -432,11 +437,12 @@ internal fun ElasticSearchTriggerBar(
     onActivateSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
     Surface(
         onClick = onActivateSearch,
         shape = RoundedCornerShape(18.dp),
-        color = DeepNavy,
-        border = BorderStroke(1.5.dp, Color(0x88FBD38D)),
+        color = colors.inputBg,
+        border = BorderStroke(1.5.dp, colors.goldBorder),
         elevation = 4.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -454,12 +460,12 @@ internal fun ElasticSearchTriggerBar(
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = "Search Bible",
-                tint = GoldAccent,
+                tint = colors.gold,
                 modifier = Modifier.size(22.dp),
             )
             Text(
                 text = "Search books, verses, topics, or how you feel...",
-                color = Color(0xFFE2E8F0),
+                color = colors.onSurfaceSoft,
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -524,10 +530,12 @@ internal fun SpotlightSearchScreen(
         searchState = enriched
     }
 
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF1A293B))
+            .background(colors.screenBgAlt)
             .padding(top = statusBarTop)
             .testTag("spotlight_search_screen"),
     ) {
@@ -536,7 +544,7 @@ internal fun SpotlightSearchScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF152334))
+                .background(colors.topBarBg)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Row(
@@ -547,7 +555,7 @@ internal fun SpotlightSearchScreen(
                 Surface(
                     onClick = onBack,
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0x26FBD38D),
+                    color = colors.goldSoft,
                     elevation = 0.dp,
                     modifier = Modifier.testTag("spotlight_back_btn"),
                 ) {
@@ -559,12 +567,12 @@ internal fun SpotlightSearchScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back to Home",
-                            tint = GoldAccent,
+                            tint = goldAccent,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = "Back",
-                            color = GoldAccent,
+                            color = goldAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -572,13 +580,13 @@ internal fun SpotlightSearchScreen(
                 }
                 Text(
                     text = "Spotlight Search",
-                    color = GoldAccent,
+                    color = goldAccent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = "Cancel",
-                    color = Color(0xFFCBD5E1),
+                    color = colors.onTopBarSoft,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -590,8 +598,8 @@ internal fun SpotlightSearchScreen(
             // Gold-Rimmed Search Box
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = DeepNavy,
-                border = BorderStroke(1.5.dp, GoldAccent),
+                color = colors.inputBg,
+                border = BorderStroke(1.5.dp, goldAccent),
                 elevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -607,14 +615,14 @@ internal fun SpotlightSearchScreen(
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = null,
-                        tint = GoldAccent,
+                        tint = goldAccent,
                         modifier = Modifier.size(22.dp),
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
                                 text = "Book, verse (John 3:16), topic, or mood...",
-                                color = Color(0xFF94A3B8),
+                                color = colors.onSurfaceMuted,
                                 fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -625,11 +633,11 @@ internal fun SpotlightSearchScreen(
                             onValueChange = { query = it },
                             singleLine = true,
                             textStyle = TextStyle(
-                                color = Color.White,
+                                color = colors.onSurface,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            cursorBrush = SolidColor(GoldAccent),
+                            cursorBrush = SolidColor(goldAccent),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
@@ -642,14 +650,14 @@ internal fun SpotlightSearchScreen(
                             modifier = Modifier
                                 .size(22.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x28FFFFFF))
+                                .background(colors.chipBgStrong)
                                 .clickable { query = "" }
                                 .testTag("spotlight_clear_btn"),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Clear search",
-                                tint = GoldAccent,
+                                tint = goldAccent,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -669,14 +677,14 @@ internal fun SpotlightSearchScreen(
                     Surface(
                         onClick = { activeFilter = tab },
                         shape = RoundedCornerShape(50),
-                        color = if (selected) GoldAccent else Color(0x16FFFFFF),
-                        border = if (selected) null else BorderStroke(1.dp, Color(0x33FBD38D)),
+                        color = if (selected) goldAccent else colors.chipBg,
+                        border = if (selected) null else BorderStroke(1.dp, colors.goldBorder),
                         elevation = 0.dp,
                         modifier = Modifier.testTag("spotlight_filter_${tab.name.lowercase()}"),
                     ) {
                         Text(
                             text = tab.label,
-                            color = if (selected) Color(0xFF09111E) else Color(0xFFE2E8F0),
+                            color = if (selected) colors.onAccent else colors.onTopBarSoft,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -688,8 +696,8 @@ internal fun SpotlightSearchScreen(
 
         if (searchState.isLoadingCloud) {
             LinearProgressIndicator(
-                color = GoldAccent,
-                backgroundColor = Color(0x22FBD38D),
+                color = goldAccent,
+                backgroundColor = colors.goldTrack,
                 modifier = Modifier.fillMaxWidth().height(2.dp),
             )
         }
@@ -829,8 +837,8 @@ internal fun SpotlightSearchScreen(
                 if (!hasAnyResults && !searchState.isLoadingCloud) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0x16FFFFFF),
-                        border = BorderStroke(1.dp, Color(0x28FBD38D)),
+                        color = colors.chipBg,
+                        border = BorderStroke(1.dp, colors.goldBorder),
                         modifier = Modifier.fillMaxWidth().testTag("search_empty_results"),
                     ) {
                         Column(
@@ -839,13 +847,13 @@ internal fun SpotlightSearchScreen(
                         ) {
                             Text(
                                 text = "No exact matches yet for \"${query.trim()}\"",
-                                color = Color.White,
+                                color = colors.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = "Try a book name (John, Psalms), a topic (Peace, Grace, Wisdom), or a verse reference (Philippians 4:6).",
-                                color = Color(0xFFCBD5E1),
+                                color = colors.onSurfaceMuted,
                                 fontSize = 12.5.sp,
                             )
                         }
@@ -862,11 +870,12 @@ private fun PinnedHorizontalBookStrip(
     isFiltered: Boolean,
     onSelectBook: (BookData) -> Unit,
 ) {
+    val colors = BibleTheme.colors
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF17273A))
+            .background(colors.paneHeaderBg)
             .padding(top = 10.dp, bottom = 12.dp)
             .testTag("search_pinned_book_strip"),
     ) {
@@ -879,13 +888,13 @@ private fun PinnedHorizontalBookStrip(
         ) {
             Text(
                 text = if (isFiltered) "Books Matching Query" else "Books of the Bible",
-                color = GoldAccent,
+                color = colors.gold,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             )
             Text(
                 text = "${books.size} ${if (books.size == 1) "book" else "books"}",
-                color = Color(0xFF94A3B8),
+                color = colors.onSurfaceMuted,
                 fontSize = 11.5.sp,
             )
         }
@@ -946,10 +955,11 @@ private fun SpotlightEmptySuggestions(
         "John 3:16",
         "Psalms",
     )
+    val colors = BibleTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Try searching by book, reference, topic, or mood",
-            color = GoldAccent,
+            color = colors.gold,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -962,13 +972,13 @@ private fun SpotlightEmptySuggestions(
                     Surface(
                         onClick = { onPickQuery(label) },
                         shape = RoundedCornerShape(50),
-                        color = Color(0x1EFBD38D),
-                        border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+                        color = colors.goldSoft,
+                        border = BorderStroke(1.dp, colors.goldBorder),
                         elevation = 0.dp,
                     ) {
                         Text(
                             text = label,
-                            color = GoldAccent,
+                            color = colors.gold,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -986,11 +996,12 @@ private fun SearchAiRoutingPill(
     providerLabel: String,
     mappedTopics: List<String>,
 ) {
+    val colors = BibleTheme.colors
     val isOnDevice = aiSource == "on_device"
     val isCloudAi = aiSource == "cloud_gemini"
-    val pillColor = if (isOnDevice) Color(0x2234D399) else Color(0x22FBD38D)
-    val borderColor = if (isOnDevice) Color(0x666EE7B7) else Color(0x55FBD38D)
-    val textColor = if (isOnDevice) Color(0xFF6EE7B7) else GoldAccent
+    val pillColor = if (isOnDevice) colors.mintBgSubtle else colors.goldSoft
+    val borderColor = if (isOnDevice) colors.mintBorder else colors.goldBorder
+    val textColor = if (isOnDevice) colors.mint else colors.gold
     val prefix = when {
         isOnDevice -> providerLabel.ifBlank { "On-Device AI" }
         isCloudAi -> "Cloud Run AI"
@@ -1018,11 +1029,12 @@ private fun DirectReferenceJumpCard(
     ref: SearchDirectReferenceDto,
     onClick: () -> Unit,
 ) {
+    val colors = BibleTheme.colors
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF1E3A5F),
-        border = BorderStroke(1.5.dp, GoldAccent),
+        color = colors.votdBrushStart,
+        border = BorderStroke(1.5.dp, colors.gold),
         elevation = 4.dp,
         modifier = Modifier.fillMaxWidth().testTag("search_direct_ref_card"),
     ) {
@@ -1031,20 +1043,20 @@ private fun DirectReferenceJumpCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.horizontalGradient(listOf(Color(0xFF19304F), Color(0xFF2F5380))))
+                .background(Brush.horizontalGradient(listOf(colors.votdBrushStart, colors.votdBrushEnd)))
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 Text(
                     text = "DIRECT SCRIPTURE JUMP",
-                    color = GoldAccent,
+                    color = colors.gold,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
                 )
                 Text(
                     text = ref.reference,
-                    color = Color.White,
+                    color = colors.onSurface,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1052,7 +1064,7 @@ private fun DirectReferenceJumpCard(
                     text = ref.excerpt.ifBlank {
                         "Open in ${BibleState.selectedVersion} and center on this passage"
                     },
-                    color = Color(0xFFE2E8F0),
+                    color = colors.onSurfaceSoft,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     maxLines = 3,
@@ -1062,7 +1074,7 @@ private fun DirectReferenceJumpCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "Open passage",
-                tint = GoldAccent,
+                tint = colors.gold,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -1086,7 +1098,7 @@ private fun StaggeredMasonryWall(
     ) {
         Text(
             text = heading,
-            color = GoldAccent,
+            color = BibleTheme.colors.gold,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
         )

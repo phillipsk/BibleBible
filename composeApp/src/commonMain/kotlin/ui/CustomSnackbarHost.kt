@@ -25,12 +25,12 @@ internal fun CustomSnackbarHost(snackbarHostState: SnackbarHostState) {
         Snackbar(
             modifier = Modifier.padding(16.dp),
             shape = RoundedCornerShape(12.dp),
-            backgroundColor = MaterialTheme.colors.secondary,
+            backgroundColor = BibleTheme.colors.cardBgElevated,
             content = {
                 Text(
                     text = data.message,
                     fontSize = 14.sp,
-                    color = Color.White
+                    color = BibleTheme.colors.onSurface,
                 )
             }
         )

@@ -12,7 +12,7 @@ internal actual fun isDesktopPlatform(): Boolean {
 internal actual fun getPlatformName(): String = "ios"
 
 @Composable
-internal actual fun SetSystemBarColor(darkColor: Color) {
+internal actual fun SetSystemBarColor(darkColor: Color, isDarkTheme: Boolean) {
 /*    val uiColor = UIColor.yellowColor()
     val keyWindow = UIApplication.sharedApplication.keyWindow
     keyWindow?.backgroundColor = uiColor

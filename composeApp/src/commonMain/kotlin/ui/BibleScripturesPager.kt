@@ -96,6 +96,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import ui.audio.ChapterAudioMiniBar
+import ui.configs.ObserveReaderRow2Scroll
 import ui.parallel.ParallelQuickPeekSheet
 import ui.parallel.ParallelScripturesView
 import ui.parallel.isParallelWideLayout
@@ -357,13 +358,14 @@ internal fun BibleScripturesPager(
             val isWideReader = isParallelWideLayout(maxWidth)
             Column(Modifier.fillMaxSize()) {
             if (sameBook && !chapters.chapterList.isNullOrEmpty()) {
+                val colors = BibleTheme.colors
                 val chapterListState = rememberLazyListState()
                 val density = LocalDensity.current
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .background(MaterialTheme.colors.surface)
+                        .background(colors.background)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 ) {
                     val viewportPx = with(density) { maxWidth.toPx() }
@@ -392,7 +394,7 @@ internal fun BibleScripturesPager(
                                     .clip(CircleShape)
                                     .then(
                                         if (isSelected) {
-                                            Modifier.border(2.dp, Color(0xFFFBD38D), CircleShape)
+                                            Modifier.border(2.dp, colors.gold, CircleShape)
                                         } else {
                                             Modifier
                                         }
@@ -411,7 +413,7 @@ internal fun BibleScripturesPager(
                             ) {
                                 Text(
                                     text = chapter.toString(),
-                                    color = if (isSelected) Color(0xFFFBD38D) else Color.White.copy(alpha = 0.78f),
+                                    color = if (isSelected) colors.gold else colors.onBackground.copy(alpha = 0.78f),
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -420,7 +422,7 @@ internal fun BibleScripturesPager(
                     }
                 }
                 Divider(
-                    color = Color(0x33FFFFFF),
+                    color = colors.dividerLine,
                     thickness = 1.dp,
                 )
             }
@@ -535,6 +537,9 @@ internal fun BibleScripturesPager(
             }
             val summaryScrollState = key(chapters.bookId, chapters.chapterId, bibleVersion) {
                 rememberScrollState()
+            }
+            if (showAISummary) {
+                ObserveReaderRow2Scroll(summaryScrollState)
             }
             val readingState = key(chapters.bookId, chapters.chapterId, bibleVersion) {
                 val savedPosition = ReadingSession.current?.takeIf {
@@ -963,10 +968,11 @@ private fun ReaderGestureTutorialCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF15243A),
-        border = BorderStroke(1.dp, Color(0x80FBD38D)),
+        color = colors.dialogBg,
+        border = BorderStroke(1.dp, colors.goldBorder),
         elevation = 8.dp,
         modifier = modifier
             .widthIn(max = 420.dp)
@@ -987,7 +993,7 @@ private fun ReaderGestureTutorialCard(
             ) {
                 Text(
                     text = "Reading Tips",
-                    color = Color(0xFFFBD38D),
+                    color = colors.gold,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -996,8 +1002,8 @@ private fun ReaderGestureTutorialCard(
                     shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        backgroundColor = Color(0xFFFBD38D),
-                        contentColor = Color(0xFF0F172A),
+                        backgroundColor = colors.gold,
+                        contentColor = colors.onAccent,
                     ),
                     modifier = Modifier
                         .heightIn(min = 40.dp)
@@ -1005,7 +1011,7 @@ private fun ReaderGestureTutorialCard(
                 ) {
                     Text(
                         text = "Got it",
-                        color = Color(0xFF0F172A),
+                        color = colors.onAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1032,6 +1038,7 @@ private fun ReaderTutorialTipRow(
     title: String,
     subtitle: String,
 ) {
+    val colors = BibleTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
@@ -1042,11 +1049,11 @@ private fun ReaderTutorialTipRow(
                 .width(50.dp)
                 .height(30.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0x28FBD38D)),
+                .background(colors.goldSoft),
         ) {
             Text(
                 text = badge,
-                color = Color(0xFFFBD38D),
+                color = colors.gold,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -1055,13 +1062,13 @@ private fun ReaderTutorialTipRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = colors.onSurface,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = subtitle,
-                color = Color(0xFFCBD5E1),
+                color = colors.onSurfaceMuted,
                 fontSize = 12.sp,
             )
         }

@@ -5,22 +5,82 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.bible.BibleVersion
 import data.config.CloudSessionManager
+import ui.BibleTheme
 
-private const val API_BIBLE_STARTER_URL = "https://api.bible"
+@Composable
+internal fun QuietChapterAttributionLine(
+    versions: List<BibleVersion>,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    val distinct = remember(versions) { versions.distinctBy { it.shortChipLabel } }
+    if (distinct.isEmpty()) return
+    val colors = BibleTheme.colors
+    var showCreditsDialog by remember { mutableStateOf(false) }
+    val summaryText = remember(distinct) {
+        if (distinct.size == 1) {
+            quietAttributionSummaryFor(distinct.first())
+        } else {
+            distinct.joinToString(" · ") { ver ->
+                quietAttributionSummaryFor(ver)
+            }
+        }
+    }
+    if (summaryText.isBlank()) return
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { showCreditsDialog = true }
+            .padding(top = 8.dp, bottom = 4.dp)
+            .testTag("${testTagPrefix}_quiet_attribution_line"),
+    ) {
+        Text(
+            text = summaryText,
+            color = colors.onSurfaceMuted,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+        )
+        Text(
+            text = "Licenses",
+            color = colors.gold,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            textDecoration = TextDecoration.Underline,
+            modifier = Modifier.testTag("${testTagPrefix}_quiet_attribution_licenses_link"),
+        )
+    }
+
+    if (showCreditsDialog) {
+        TranslationCreditsDialog(onDismiss = { showCreditsDialog = false })
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -30,14 +90,27 @@ internal fun VersionAttributionFooter(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (version == null || !CloudSessionManager.licenseAttributionNoticesEnabled) return
+    if (version == null) return
+    val colors = BibleTheme.colors
+    val uriHandler = LocalUriHandler.current
     val copyrightText = version.copyright?.trim().orEmpty()
     val publisherUrl = version.attributionUrl?.trim().orEmpty()
     val publisherLabel = version.attributionLabel?.trim().orEmpty()
     val showStarter = version.requiresStarterLink
+
+    if (!CloudSessionManager.licenseAttributionNoticesEnabled) {
+        if (!compact) {
+            QuietChapterAttributionLine(
+                versions = listOf(version),
+                testTagPrefix = testTagPrefix,
+                modifier = modifier,
+            )
+        }
+        return
+    }
+
     if (copyrightText.isEmpty() && !showStarter && publisherUrl.isEmpty()) return
 
-    val uriHandler = LocalUriHandler.current
     Column(
         verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
         modifier = modifier
@@ -48,7 +121,7 @@ internal fun VersionAttributionFooter(
         if (copyrightText.isNotEmpty()) {
             Text(
                 text = copyrightText,
-                color = Color(0x99F1F5F9),
+                color = colors.onSurfaceMuted,
                 fontSize = if (compact) 11.sp else 12.sp,
                 lineHeight = if (compact) 15.sp else 17.sp,
             )
@@ -62,7 +135,7 @@ internal fun VersionAttributionFooter(
                     val label = publisherLabel.ifEmpty { "Publisher Rights" }
                     Text(
                         text = label,
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = if (compact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline,
@@ -76,7 +149,7 @@ internal fun VersionAttributionFooter(
                 if (showStarter) {
                     Text(
                         text = "Powered by API.Bible",
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = if (compact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline,
@@ -125,9 +198,20 @@ internal fun MultiVersionAttributionFooter(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (!CloudSessionManager.licenseAttributionNoticesEnabled) return
     val distinctVersions = versions.distinctBy { it.shortChipLabel }
     if (distinctVersions.isEmpty()) return
+
+    if (!CloudSessionManager.licenseAttributionNoticesEnabled) {
+        if (!compact) {
+            QuietChapterAttributionLine(
+                versions = distinctVersions,
+                testTagPrefix = testTagPrefix,
+                modifier = modifier,
+            )
+        }
+        return
+    }
+
     if (distinctVersions.size == 1) {
         VersionAttributionFooter(
             version = distinctVersions.first(),
@@ -138,6 +222,7 @@ internal fun MultiVersionAttributionFooter(
         return
     }
 
+    val colors = BibleTheme.colors
     val copyrights = distinctVersions.mapNotNull { ver ->
         val text = ver.copyright?.trim().orEmpty()
         if (text.isEmpty()) null else ver.shortChipLabel to text
@@ -162,7 +247,7 @@ internal fun MultiVersionAttributionFooter(
         copyrights.forEach { (abbr, copyrightText) ->
             Text(
                 text = "$abbr: $copyrightText",
-                color = Color(0x99F1F5F9),
+                color = colors.onSurfaceMuted,
                 fontSize = if (compact) 11.sp else 12.sp,
                 lineHeight = if (compact) 15.sp else 17.sp,
             )
@@ -175,7 +260,7 @@ internal fun MultiVersionAttributionFooter(
                 publisherLinks.forEach { (abbr, label, url) ->
                     Text(
                         text = label,
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = if (compact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline,
@@ -189,7 +274,7 @@ internal fun MultiVersionAttributionFooter(
                 if (showStarter) {
                     Text(
                         text = "Powered by API.Bible",
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = if (compact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline,

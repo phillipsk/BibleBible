@@ -90,10 +90,12 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import org.jetbrains.compose.resources.Font
+import ui.BibleTheme
 import ui.GoldSpinningProgressIndicator
 import ui.RenderedScriptureContent
 import ui.buildScriptureContent
 import ui.configs.DualVersionAttributionFooter
+import ui.configs.ObserveReaderRow2Scroll
 import ui.plans.PlanReaderReflectionCard
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -237,6 +239,7 @@ private fun ParallelSplitView(
     onFontGestureUsed: () -> Unit,
     onScrollInteraction: () -> Unit,
 ) {
+    val colors = BibleTheme.colors
     val layoutStyle = CloudSessionManager.readerLayoutStyle
     val lineHeightMultiplier = CloudSessionManager.readerLineHeightMultiplier
     val verseGapDp = CloudSessionManager.readerVerseGapDp
@@ -252,6 +255,9 @@ private fun ParallelSplitView(
         layoutStyle,
         verseGapDp,
         redLetterEnabled,
+        colors.gold,
+        colors.coral,
+        colors.onBackground,
     ) {
         buildScriptureContent(
             chapters = primaryChapter,
@@ -262,6 +268,9 @@ private fun ParallelSplitView(
             redLetterEnabled = redLetterEnabled,
             highlightStart = highlightRange?.first,
             highlightEnd = highlightRange?.last,
+            goldColor = colors.gold,
+            redLetterColor = colors.coral,
+            bodyColor = colors.onBackground,
         )
     }
     val secondaryContent = remember(
@@ -274,6 +283,9 @@ private fun ParallelSplitView(
         layoutStyle,
         verseGapDp,
         redLetterEnabled,
+        colors.gold,
+        colors.coral,
+        colors.onBackground,
     ) {
         secondaryChapter?.let {
             buildScriptureContent(
@@ -285,6 +297,9 @@ private fun ParallelSplitView(
                 redLetterEnabled = redLetterEnabled,
                 highlightStart = highlightRange?.first,
                 highlightEnd = highlightRange?.last,
+                goldColor = colors.gold,
+                redLetterColor = colors.coral,
+                bodyColor = colors.onBackground,
             )
         }
     }
@@ -292,6 +307,7 @@ private fun ParallelSplitView(
     val primaryScrollState = key(primaryChapter.bookId, primaryChapter.chapterId, primaryVersion) {
         rememberScrollState()
     }
+    ObserveReaderRow2Scroll(primaryScrollState)
     val secondaryScrollState = key(primaryChapter.bookId, primaryChapter.chapterId, secondaryVersion) {
         rememberScrollState()
     }
@@ -615,9 +631,9 @@ private fun ParallelSplitView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(dividerHeight)
-                    .background(ParallelDividerBg)
+                    .background(colors.dividerBg)
                     .drawBehind {
-                        val lineColor = Color(0x66FBD38D)
+                        val lineColor = colors.goldBorder
                         drawLine(lineColor, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
                         drawLine(lineColor, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
                     }
@@ -641,8 +657,8 @@ private fun ParallelSplitView(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (syncEnabled) Color(0x28FBD38D) else Color(0x14FFFFFF),
-                    border = BorderStroke(1.dp, if (syncEnabled) ParallelGold else Color(0x33FFFFFF)),
+                    color = if (syncEnabled) colors.goldSoft else colors.chipBg,
+                    border = BorderStroke(1.dp, if (syncEnabled) colors.gold else colors.chipBorder),
                     elevation = 0.dp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
@@ -651,7 +667,7 @@ private fun ParallelSplitView(
                 ) {
                     Text(
                         text = if (syncEnabled) "Sync: On" else "Sync: Off",
-                        color = if (syncEnabled) ParallelGold else Color(0xFFE2E8F0),
+                        color = if (syncEnabled) colors.gold else colors.onSurfaceSoft,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -662,13 +678,13 @@ private fun ParallelSplitView(
                     modifier = Modifier
                         .size(width = 40.dp, height = 4.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(ParallelGold),
+                        .background(colors.gold),
                 )
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0x22FBD38D),
-                    border = BorderStroke(1.dp, Color(0x88FBD38D)),
+                    color = colors.goldSoft,
+                    border = BorderStroke(1.dp, colors.goldBorder),
                     elevation = 0.dp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
@@ -677,7 +693,7 @@ private fun ParallelSplitView(
                 ) {
                     Text(
                         text = "Swap ⇄",
-                        color = ParallelGold,
+                        color = colors.gold,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -873,16 +889,17 @@ private fun ParallelColumnsView(
             .then(fontZoomGestureModifier(selectedFontSize, onFontSizeChanged, onFontGestureUsed))
             .testTag("parallel_mode_c_columns"),
     ) {
+        val colors = BibleTheme.colors
         // Sticky 2-Column Header
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ParallelPaneHeaderBg)
+                .background(colors.paneHeaderBg)
                 .drawBehind {
                     drawLine(
-                        color = Color(0x33FBD38D),
+                        color = colors.goldBorder,
                         start = Offset(0f, size.height),
                         end = Offset(size.width, size.height),
                         strokeWidth = 1.dp.toPx(),
@@ -899,7 +916,7 @@ private fun ParallelColumnsView(
                 VersionChipBadge(primaryVersion)
                 Text(
                     text = primaryMeta?.version ?: primaryVersion,
-                    color = Color(0xCCF1F5F9),
+                    color = colors.onSurfaceSoft,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -908,8 +925,8 @@ private fun ParallelColumnsView(
             }
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color(0x26FBD38D),
-                border = BorderStroke(1.dp, ParallelGold),
+                color = colors.goldSoft,
+                border = BorderStroke(1.dp, colors.gold),
                 elevation = 0.dp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -918,7 +935,7 @@ private fun ParallelColumnsView(
             ) {
                 Text(
                     text = "⇄",
-                    color = ParallelGold,
+                    color = colors.gold,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -932,7 +949,7 @@ private fun ParallelColumnsView(
                 VersionChipBadge(secondaryVersion)
                 Text(
                     text = secondaryMeta?.version ?: secondaryVersion,
-                    color = Color(0xCCF1F5F9),
+                    color = colors.onSurfaceSoft,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -941,7 +958,7 @@ private fun ParallelColumnsView(
                 )
                 if (secondaryLoading) {
                     GoldSpinningProgressIndicator(
-                        color = ParallelGold,
+                        color = colors.gold,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(14.dp),
                     )
@@ -955,19 +972,19 @@ private fun ParallelColumnsView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0x26F48B8B))
+                    .background(colors.coralSoft)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = "Unable to load $secondaryVersion right now.",
-                    color = ParallelCoral,
+                    color = colors.coral,
                     fontSize = 12.5.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0x2AFBD38D),
-                    border = BorderStroke(1.dp, ParallelGold),
+                    color = colors.goldSoft,
+                    border = BorderStroke(1.dp, colors.gold),
                     elevation = 0.dp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -976,7 +993,7 @@ private fun ParallelColumnsView(
                 ) {
                     Text(
                         text = "Retry",
-                        color = ParallelGold,
+                        color = colors.gold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1066,7 +1083,8 @@ private fun ParallelColumnVerseRow(
     redLetterEnabled: Boolean,
     onVerseTap: ((Int) -> Unit)? = null,
 ) {
-    val rowBg = if (isHighlighted) Color(0x16FBD38D) else Color.Transparent
+    val colors = BibleTheme.colors
+    val rowBg = if (isHighlighted) colors.goldSoft else Color.Transparent
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1082,13 +1100,13 @@ private fun ParallelColumnVerseRow(
             .drawBehind {
                 val centerX = size.width / 2f
                 drawLine(
-                    color = Color(0x1FFFFFFF),
+                    color = colors.separator,
                     start = Offset(centerX, 6.dp.toPx()),
                     end = Offset(centerX, size.height - 6.dp.toPx()),
                     strokeWidth = 1.dp.toPx(),
                 )
                 drawLine(
-                    color = Color(0x12FFFFFF),
+                    color = colors.borderSubtle,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx(),
@@ -1154,6 +1172,7 @@ private fun ParallelCellVerseText(
     lineHeightMultiplier: Float,
     redLetterEnabled: Boolean,
 ) {
+    val colors = BibleTheme.colors
     if (verse == null) {
         val placeholder = when {
             isLoading -> "Loading $versionAbbr..."
@@ -1163,7 +1182,7 @@ private fun ParallelCellVerseText(
         if (placeholder.isNotEmpty()) {
             Text(
                 text = placeholder,
-                color = Color(0x80F1F5F9),
+                color = colors.onSurfaceMuted,
                 fontSize = (selectedFontSize * 0.72f).coerceIn(12f, 18f).sp,
                 fontStyle = FontStyle.Italic,
                 modifier = Modifier.fillMaxWidth(),
@@ -1174,7 +1193,17 @@ private fun ParallelCellVerseText(
 
     val useNewsreader = layoutStyle == "literary_serif" && !isRtlVersion(versionAbbr)
     val readerFontFamily = readerFontFamilyFor(useNewsreader)
-    val annotated = remember(verse, versionAbbr, selectedFontSize, layoutStyle, redLetterEnabled, isHighlighted) {
+    val annotated = remember(
+        verse,
+        versionAbbr,
+        selectedFontSize,
+        layoutStyle,
+        redLetterEnabled,
+        isHighlighted,
+        colors.gold,
+        colors.coral,
+        colors.onBackground,
+    ) {
         buildSingleVerseAnnotatedString(
             verse = verse,
             versionAbbr = versionAbbr,
@@ -1182,6 +1211,9 @@ private fun ParallelCellVerseText(
             layoutStyle = layoutStyle,
             redLetterEnabled = redLetterEnabled,
             isHighlighted = isHighlighted,
+            goldColor = colors.gold,
+            redLetterColor = colors.coral,
+            bodyColor = colors.onBackground,
         )
     }
     Text(
@@ -1200,6 +1232,7 @@ private fun ParallelPaneHeader(
     roleLabel: String,
     testTag: String,
 ) {
+    val colors = BibleTheme.colors
     val cleanAbbr = versionAbbr.trim().uppercase().ifEmpty { "KJV" }
     val versionName = BibleState.versionMetadata(cleanAbbr)?.version ?: cleanAbbr
     Row(
@@ -1207,10 +1240,10 @@ private fun ParallelPaneHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .background(ParallelPaneHeaderBg)
+            .background(colors.paneHeaderBg)
             .drawBehind {
                 drawLine(
-                    color = Color(0x1EFFFFFF),
+                    color = colors.borderSubtle,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx(),
@@ -1222,13 +1255,13 @@ private fun ParallelPaneHeader(
         VersionChipBadge(cleanAbbr)
         Text(
             text = roleLabel,
-            color = ParallelGold.copy(alpha = 0.85f),
+            color = colors.gold.copy(alpha = 0.85f),
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             text = versionName,
-            color = Color(0x99F1F5F9),
+            color = colors.onSurfaceMuted,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1239,15 +1272,16 @@ private fun ParallelPaneHeader(
 
 @Composable
 internal fun VersionChipBadge(versionAbbr: String) {
+    val colors = BibleTheme.colors
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color(0x28FBD38D),
-        border = BorderStroke(1.dp, Color(0x88FBD38D)),
+        color = colors.goldSoft,
+        border = BorderStroke(1.dp, colors.goldBorder),
         elevation = 0.dp,
     ) {
         Text(
             text = versionAbbr.trim().uppercase(),
-            color = ParallelGold,
+            color = colors.gold,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -1310,13 +1344,13 @@ private fun ParallelPaneScrollBody(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         GoldSpinningProgressIndicator(
-                            color = ParallelGold,
+                            color = BibleTheme.colors.gold,
                             strokeWidth = 3.dp,
                             modifier = Modifier.size(32.dp),
                         )
                         Text(
                             text = "Loading $versionAbbr...",
-                            color = Color(0xCCF1F5F9),
+                            color = BibleTheme.colors.onSurfaceSoft,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -1336,14 +1370,14 @@ private fun ParallelPaneScrollBody(
                     ) {
                         Text(
                             text = "Unable to load $versionAbbr.",
-                            color = ParallelCoral,
+                            color = BibleTheme.colors.coral,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0x28FBD38D),
-                            border = BorderStroke(1.dp, ParallelGold),
+                            color = BibleTheme.colors.goldSoft,
+                            border = BorderStroke(1.dp, BibleTheme.colors.gold),
                             elevation = 0.dp,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
@@ -1352,7 +1386,7 @@ private fun ParallelPaneScrollBody(
                         ) {
                             Text(
                                 text = "Retry",
-                                color = ParallelGold,
+                                color = BibleTheme.colors.gold,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1433,11 +1467,12 @@ private fun ParallelChapterNotesCard(
     chapterKey: String,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
     var expanded by remember(chapterKey) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0x14FFFFFF),
-        border = BorderStroke(1.dp, Color(0x28FBD38D)),
+        color = colors.chipBg,
+        border = BorderStroke(1.dp, colors.goldBorder),
         elevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -1455,13 +1490,13 @@ private fun ParallelChapterNotesCard(
             ) {
                 Text(
                     text = "Chapter Notes (${footnotes.size})",
-                    color = ParallelGold,
+                    color = colors.gold,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = if (expanded) "Hide" else "Show",
-                    color = Color(0xB3FFFFFF),
+                    color = colors.onSurfaceMuted,
                     fontSize = 12.sp,
                 )
             }
@@ -1476,7 +1511,7 @@ private fun ParallelChapterNotesCard(
                     footnotes.forEach { note ->
                         Text(
                             text = note.formatted,
-                            color = Color(0xD9F1F5F9),
+                            color = colors.onSurfaceSoft,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
                         )
@@ -1648,6 +1683,9 @@ internal fun buildSingleVerseAnnotatedString(
     layoutStyle: String,
     redLetterEnabled: Boolean,
     isHighlighted: Boolean,
+    goldColor: Color = ParallelGold,
+    redLetterColor: Color = ParallelCoral,
+    bodyColor: Color = ParallelBodyText,
 ): AnnotatedString = buildAnnotatedString {
     val verseText = verse.t?.trim().orEmpty()
     val verseLabel = verse.v?.trim().orEmpty()
@@ -1658,7 +1696,7 @@ internal fun buildSingleVerseAnnotatedString(
             if (verseLabel.isNotEmpty()) {
                 withStyle(
                     SpanStyle(
-                        color = ParallelGold,
+                        color = goldColor,
                         fontSize = (selectedFontSize * 0.66f).sp,
                         fontWeight = FontWeight.Bold,
                         baselineShift = BaselineShift.Superscript,
@@ -1673,7 +1711,7 @@ internal fun buildSingleVerseAnnotatedString(
             if (verseLabel.isNotEmpty()) {
                 withStyle(
                     SpanStyle(
-                        color = ParallelGold,
+                        color = goldColor,
                         fontWeight = FontWeight.Bold,
                     )
                 ) {
@@ -1685,7 +1723,7 @@ internal fun buildSingleVerseAnnotatedString(
             if (verseLabel.isNotEmpty()) {
                 withStyle(
                     SpanStyle(
-                        color = ParallelGold,
+                        color = goldColor,
                         fontWeight = FontWeight.Bold,
                     )
                 ) {
@@ -1699,14 +1737,14 @@ internal fun buildSingleVerseAnnotatedString(
     if (isHighlighted) {
         withStyle(
             SpanStyle(
-                color = ParallelGold,
+                color = goldColor,
                 fontWeight = FontWeight.SemiBold,
             )
         ) {
             append(verseText)
         }
     } else {
-        withStyle(SpanStyle(color = ParallelBodyText)) {
+        withStyle(SpanStyle(color = bodyColor)) {
             append(verseText)
         }
         if (redLetterEnabled && verse.r.isNotEmpty()) {
@@ -1716,7 +1754,7 @@ internal fun buildSingleVerseAnnotatedString(
                 val relEnd = span[1].coerceIn(relStart, verseText.length)
                 if (relEnd > relStart) {
                     addStyle(
-                        style = SpanStyle(color = ParallelCoral),
+                        style = SpanStyle(color = redLetterColor),
                         start = bodyStart + relStart,
                         end = bodyStart + relEnd,
                     )

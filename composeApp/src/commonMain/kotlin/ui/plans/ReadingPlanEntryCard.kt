@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.plans.ReadingPlanRepository
+import ui.BibleTheme
 
 private val GoldAccent = Color(0xFFFBD38D)
 
@@ -46,11 +47,13 @@ internal fun ReadingPlanBannerCard(
     val activePlan = ReadingPlanRepository.activeOrDefaultPlan()
     val progress = ReadingPlanRepository.progressFor(activePlan)
     val hasStarted = ReadingPlanRepository.hasJoinedActivePlan() || progress.completedCount > 0
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     val cardBrush = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFF173347),
-            Color(0xFF214A5E),
-            Color(0xFF2C6073),
+            colors.plansCardStart,
+            colors.plansCardMid,
+            colors.plansCardEnd,
         )
     )
 
@@ -58,8 +61,8 @@ internal fun ReadingPlanBannerCard(
         onClick = onOpenPlans,
         shape = RoundedCornerShape(20.dp),
         elevation = 4.dp,
-        border = BorderStroke(1.dp, Color(0x66FBD38D)),
-        backgroundColor = Color(0xFF173347),
+        border = BorderStroke(1.dp, colors.goldBorder),
+        backgroundColor = colors.plansCardStart,
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 16.dp)
@@ -87,11 +90,11 @@ internal fun ReadingPlanBannerCard(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(Color(0x2EFBD38D)),
+                            .background(colors.goldSoft),
                     ) {
                         Text(
                             text = if (hasStarted) "${progress.percentComplete}%" else "${activePlan.durationDays}d",
-                            color = GoldAccent,
+                            color = goldAccent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -99,7 +102,7 @@ internal fun ReadingPlanBannerCard(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = "BIBLE READING PLAN",
-                            color = GoldAccent,
+                            color = goldAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp,
@@ -107,7 +110,7 @@ internal fun ReadingPlanBannerCard(
                         Text(
                             text = activePlan.title,
                             style = MaterialTheme.typography.subtitle1.copy(
-                                color = Color.White,
+                                color = colors.onSurface,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                             ),
@@ -121,7 +124,7 @@ internal fun ReadingPlanBannerCard(
                         }
                         Text(
                             text = subtitle,
-                            color = Color(0xFFDCE6F2),
+                            color = colors.onSurfaceSoft,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -130,7 +133,7 @@ internal fun ReadingPlanBannerCard(
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = GoldAccent,
+                    color = goldAccent,
                     elevation = 0.dp,
                 ) {
                     Row(
@@ -139,14 +142,14 @@ internal fun ReadingPlanBannerCard(
                     ) {
                         Text(
                             text = if (hasStarted) "Read" else "Explore",
-                            color = Color(0xFF09111E),
+                            color = colors.onAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = Color(0xFF09111E),
+                            tint = colors.onAccent,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -156,8 +159,8 @@ internal fun ReadingPlanBannerCard(
             if (hasStarted) {
                 LinearProgressIndicator(
                     progress = (progress.percentComplete / 100f).coerceIn(0f, 1f),
-                    color = GoldAccent,
-                    backgroundColor = Color(0x28FFFFFF),
+                    color = goldAccent,
+                    backgroundColor = colors.inactiveTrack,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
@@ -177,10 +180,12 @@ internal fun ReadingPlanTwinCard(
     val activePlan = ReadingPlanRepository.activeOrDefaultPlan()
     val progress = ReadingPlanRepository.progressFor(activePlan)
     val hasStarted = ReadingPlanRepository.hasJoinedActivePlan() || progress.completedCount > 0
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     val cardBrush = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF173347),
-            Color(0xFF2C6073),
+            colors.plansCardStart,
+            colors.plansCardEnd,
         )
     )
 
@@ -188,8 +193,8 @@ internal fun ReadingPlanTwinCard(
         onClick = onOpenPlans,
         shape = RoundedCornerShape(20.dp),
         elevation = 4.dp,
-        border = BorderStroke(1.dp, Color(0x66FBD38D)),
-        backgroundColor = Color(0xFF173347),
+        border = BorderStroke(1.dp, colors.goldBorder),
+        backgroundColor = colors.plansCardStart,
         modifier = modifier
             .padding(bottom = 16.dp)
             .testTag("reading_plan_twin_card"),
@@ -208,12 +213,12 @@ internal fun ReadingPlanTwinCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color(0x33FBD38D),
+                    color = colors.goldSoft,
                     elevation = 0.dp,
                 ) {
                     Text(
                         text = if (hasStarted) "${progress.percentComplete}%" else "Plans",
-                        color = GoldAccent,
+                        color = goldAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -222,7 +227,7 @@ internal fun ReadingPlanTwinCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Open Reading Plans",
-                    tint = GoldAccent,
+                    tint = goldAccent,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -230,7 +235,7 @@ internal fun ReadingPlanTwinCard(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = activePlan.title,
-                    color = Color.White,
+                    color = colors.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -243,7 +248,7 @@ internal fun ReadingPlanTwinCard(
                 }
                 Text(
                     text = nextLine,
-                    color = Color(0xFFDCE6F2),
+                    color = colors.onSurfaceSoft,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

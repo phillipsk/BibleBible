@@ -41,6 +41,7 @@ import data.bible.BibleState
 import data.config.CloudSessionManager
 import data.plans.ActivePlanReadingContext
 import data.plans.ReadingPlanRepository
+import ui.BibleTheme
 
 private val GoldAccent = Color(0xFFFBD38D)
 private val EmeraldBg = Color(0xFF34D399)
@@ -51,11 +52,14 @@ internal fun PlanReaderTopStrip(
     scrollProgress: Float,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
+    val emeraldBg = colors.mint
     val isCompleted = context.reading.id in ReadingPlanRepository.completedReadingIds
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF182A40))
+            .background(colors.paneHeaderBg)
             .testTag("plan_reader_top_strip"),
     ) {
         Row(
@@ -68,7 +72,7 @@ internal fun PlanReaderTopStrip(
             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                 Text(
                     text = "${context.planTitle} · Day ${context.dayNumber}",
-                    color = GoldAccent,
+                    color = goldAccent,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -76,7 +80,7 @@ internal fun PlanReaderTopStrip(
                 )
                 Text(
                     text = context.dayTitle,
-                    color = Color.White,
+                    color = colors.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -85,7 +89,7 @@ internal fun PlanReaderTopStrip(
             }
             Surface(
                 shape = RoundedCornerShape(50),
-                color = if (isCompleted) EmeraldBg else Color(0x1CFFFFFF),
+                color = if (isCompleted) emeraldBg else colors.chipBgStrong,
                 elevation = 0.dp,
                 modifier = Modifier
                     .semantics(mergeDescendants = true) {}
@@ -93,7 +97,7 @@ internal fun PlanReaderTopStrip(
             ) {
                 Text(
                     text = if (isCompleted) "Checked Off" else "Scroll to finish",
-                    color = if (isCompleted) Color(0xFF06281E) else GoldAccent,
+                    color = if (isCompleted) colors.onMint else goldAccent,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -102,8 +106,8 @@ internal fun PlanReaderTopStrip(
         }
         LinearProgressIndicator(
             progress = (if (isCompleted) 1f else scrollProgress).coerceIn(0.05f, 1f),
-            color = if (isCompleted) EmeraldBg else GoldAccent,
-            backgroundColor = Color(0x18FFFFFF),
+            color = if (isCompleted) emeraldBg else goldAccent,
+            backgroundColor = colors.inactiveTrack,
             modifier = Modifier.fillMaxWidth().height(2.5.dp),
         )
     }
@@ -123,9 +127,11 @@ internal fun PlanReaderCompletionBar(
         exit = fadeOut() + slideOutVertically { it },
         modifier = modifier,
     ) {
+        val colors = BibleTheme.colors
+        val goldAccent = colors.gold
         Surface(
-            color = Color(0xFF132238),
-            border = BorderStroke(1.2.dp, GoldAccent),
+            color = colors.dialogBg,
+            border = BorderStroke(1.2.dp, goldAccent),
             elevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -142,13 +148,13 @@ internal fun PlanReaderCompletionBar(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = "Reading Completed!",
-                        color = GoldAccent,
+                        color = goldAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Progress saved automatically.",
-                        color = Color(0xFFCBD5E1),
+                        color = colors.onSurfaceMuted,
                         fontSize = 11.5.sp,
                     )
                 }
@@ -158,8 +164,8 @@ internal fun PlanReaderCompletionBar(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            backgroundColor = Color(0x1FFFFFFF),
-                            contentColor = Color.White,
+                            backgroundColor = colors.chipBgStrong,
+                            contentColor = colors.onSurface,
                         ),
                     ) {
                         Text("Plan", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -170,8 +176,8 @@ internal fun PlanReaderCompletionBar(
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
-                                backgroundColor = GoldAccent,
-                                contentColor = Color(0xFF09111E),
+                                backgroundColor = goldAccent,
+                                contentColor = colors.onAccent,
                             ),
                             modifier = Modifier.testTag("plan_reader_next_btn"),
                         ) {
@@ -217,10 +223,12 @@ internal fun PlanReaderReflectionCard(
         }
     }
 
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0x1CFBD38D),
-        border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+        color = colors.goldSoft,
+        border = BorderStroke(1.dp, colors.goldBorder),
         elevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -238,18 +246,18 @@ internal fun PlanReaderReflectionCard(
             ) {
                 Text(
                     text = "Reflection Prompt",
-                    color = GoldAccent,
+                    color = goldAccent,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color(0x26FBD38D),
+                    color = colors.goldSoft,
                     elevation = 0.dp,
                 ) {
                     Text(
                         text = reflectionSource,
-                        color = GoldAccent,
+                        color = goldAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -258,7 +266,7 @@ internal fun PlanReaderReflectionCard(
             }
             Text(
                 text = reflectionText,
-                color = Color(0xFFE2E8F0),
+                color = colors.onSurfaceSoft,
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp,
             )

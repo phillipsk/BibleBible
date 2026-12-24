@@ -60,6 +60,7 @@ import data.notifications.findVerseCharacterRange
 import data.plans.ReadingPlanRepository
 import email.kevinphillips.biblebible.isDesktopPlatform
 import org.jetbrains.compose.resources.Font
+import ui.configs.ObserveReaderRow2Scroll
 import ui.configs.VersionAttributionFooter
 import ui.parallel.resolveTappedVerseNumber
 import ui.plans.PlanReaderReflectionCard
@@ -165,6 +166,7 @@ internal fun BibleScriptures(
         }
     }
 
+    val colors = BibleTheme.colors
     val renderedContent = remember(
         chapters.text,
         chapters.verses,
@@ -176,6 +178,9 @@ internal fun BibleScriptures(
         layoutStyle,
         verseGapDp,
         redLetterEnabled,
+        colors.gold,
+        colors.coral,
+        colors.onBackground,
     ) {
         buildScriptureContent(
             chapters = chapters,
@@ -186,8 +191,12 @@ internal fun BibleScriptures(
             redLetterEnabled = redLetterEnabled,
             highlightStart = highlightStart,
             highlightEnd = highlightEnd,
+            goldColor = colors.gold,
+            redLetterColor = colors.coral,
+            bodyColor = colors.onBackground,
         )
     }
+    ObserveReaderRow2Scroll(scrollState)
     val latestRenderedContent by rememberUpdatedState(renderedContent)
 
     var lastConsumedVersionRestoreId by remember { mutableStateOf(-1L) }
@@ -592,8 +601,9 @@ internal fun BibleScriptures(
                 }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0x14FFFFFF),
-                    border = BorderStroke(1.dp, Color(0x28FBD38D)),
+                    color = colors.chipBg,
+                    border = BorderStroke(1.dp, colors.goldBorder),
+                    elevation = 0.dp,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .widthIn(max = windowMetrics.maxReadingWidth)
@@ -612,13 +622,13 @@ internal fun BibleScriptures(
                         ) {
                             Text(
                                 text = "Chapter Notes (${footnotes.size})",
-                                color = Color(0xFFFBD38D),
+                                color = colors.gold,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = if (footnotesExpanded) "Hide" else "Show",
-                                color = Color(0xB3FFFFFF),
+                                color = colors.onSurfaceMuted,
                                 fontSize = 12.sp,
                             )
                         }
@@ -634,7 +644,7 @@ internal fun BibleScriptures(
                                     val prefix = if (verseNum.isNotBlank()) "v$verseNum: " else ""
                                     Text(
                                         text = "$prefix$noteText",
-                                        color = Color(0xD9F1F5F9),
+                                        color = colors.onSurfaceSoft,
                                         fontSize = 13.sp,
                                         lineHeight = 18.sp,
                                     )
@@ -677,6 +687,9 @@ internal fun buildScriptureContent(
     redLetterEnabled: Boolean,
     highlightStart: Int?,
     highlightEnd: Int?,
+    goldColor: Color = scriptureGoldColor,
+    redLetterColor: Color = scriptureRedLetterColor,
+    bodyColor: Color = scriptureBodyColor,
 ): RenderedScriptureContent? {
     val cleanVerses = chapters.verses.filter { !it.t.isNullOrBlank() }
     if (cleanVerses.isEmpty() || layoutStyle == "classic_inline") {
@@ -703,7 +716,7 @@ internal fun buildScriptureContent(
                         val relEnd = span[1].coerceIn(relStart, verseBody.length)
                         if (relEnd > relStart) {
                             addStyle(
-                                style = SpanStyle(color = scriptureRedLetterColor),
+                                style = SpanStyle(color = redLetterColor),
                                 start = bodyStart + relStart,
                                 end = bodyStart + relEnd,
                             )
@@ -723,7 +736,7 @@ internal fun buildScriptureContent(
                     val end = (range.last + 1).coerceIn(start, rawText.length)
                     addStyle(
                         style = SpanStyle(
-                            color = scriptureGoldColor,
+                            color = goldColor,
                             fontWeight = FontWeight.SemiBold,
                         ),
                         start = start,
@@ -760,7 +773,7 @@ internal fun buildScriptureContent(
             }
 
             val verseOverallStart = length
-            val numColor = scriptureGoldColor
+            val numColor = goldColor
 
             when {
                 layoutStyle == "literary_serif" && !isSvdArabic -> {
@@ -808,14 +821,14 @@ internal fun buildScriptureContent(
             if (isHighlighted) {
                 withStyle(
                     SpanStyle(
-                        color = scriptureGoldColor,
+                        color = goldColor,
                         fontWeight = FontWeight.SemiBold,
                     )
                 ) {
                     append(verseText)
                 }
             } else {
-                withStyle(SpanStyle(color = scriptureBodyColor)) {
+                withStyle(SpanStyle(color = bodyColor)) {
                     append(verseText)
                 }
                 if (redLetterEnabled && verse.r.isNotEmpty()) {
@@ -825,7 +838,7 @@ internal fun buildScriptureContent(
                         val relEnd = span[1].coerceIn(relStart, verseText.length)
                         if (relEnd > relStart) {
                             addStyle(
-                                style = SpanStyle(color = scriptureRedLetterColor),
+                                style = SpanStyle(color = redLetterColor),
                                 start = bodyStart + relStart,
                                 end = bodyStart + relEnd,
                             )
