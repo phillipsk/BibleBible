@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
 /** Default cloud model used for chapter summaries. */
-internal const val GEMINI_MODEL = "gemini-3.5-flash"
+internal const val GEMINI_MODEL = "gemini-2.5-flash"
 internal const val GEMINI_SUMMARY_CACHE_MAX_ENTRIES = 40
 
 private val geminiCacheMutex = Mutex()
