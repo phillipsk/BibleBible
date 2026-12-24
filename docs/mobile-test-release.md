@@ -5,7 +5,10 @@ publishes them to Google Play internal testing and Apple TestFlight. A
 `test-release-*` tag runs both jobs. A `testflight-release-*` tag runs only the
 iOS job, and a `play-release-*` tag runs only Android. Platform-specific tags
 allow retries without reusing a build number in the other store. A manual
-workflow run can publish `both`, `android`, or `ios`.
+workflow run can publish `both`, `android`, or `ios`. Every release run is
+gated behind the cloud test suite (`build.yml` runs `desktop-and-android`
+and/or `ios-simulator` matching the target platform before signing and
+uploading to Google Play internal testing or Apple TestFlight).
 
 ## One-time repository setup
 

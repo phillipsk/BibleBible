@@ -26,7 +26,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/build.yml
+    with:
+      run_android_desktop: ${{ !startsWith(github.ref, 'refs/tags/testflight-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'ios') }}
+      run_ios: ${{ !startsWith(github.ref, 'refs/tags/play-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'android') }}
+
   google-play-internal:
+    needs: verify
     if: ${{ !startsWith(github.ref, 'refs/tags/testflight-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'ios') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -92,6 +99,7 @@ jobs:
             --release-name "$RELEASE_NAME"
 
   testflight:
+    needs: verify
     if: ${{ !startsWith(github.ref, 'refs/tags/play-release-') && (github.event_name != 'workflow_dispatch' || inputs.platform != 'android') }}
     runs-on: macos-26
     timeout-minutes: 45
