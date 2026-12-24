@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import data.GeminiModel
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -29,18 +30,19 @@ internal fun AISummaryButton(
 ) {
     val scope = rememberCoroutineScope()
 
-    val goldAccent = Color(0xFFFBD38D)
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     val enabled = GeminiModel.isAvailable && (!GeminiModel.isLoading || showSummary)
     val isLoadedActive = isAISummarySuccessful
     val contentTint = when {
-        !enabled -> Color.White.copy(alpha = 0.45f)
+        !enabled -> colors.onTopBar.copy(alpha = 0.45f)
         isLoadedActive -> goldAccent
-        else -> Color.White
+        else -> colors.onTopBar
     }
     val borderColor = when {
-        !enabled -> Color(0x28FFFFFF)
+        !enabled -> colors.chipBorder.copy(alpha = 0.4f)
         isLoadedActive -> goldAccent
-        else -> Color(0x66FFFFFF)
+        else -> colors.chipBorder
     }
     Napier.d("GeminiModel.showSummary ${GeminiModel.showSummary}", tag = "Gemini")
     FilterChip(
@@ -50,14 +52,14 @@ internal fun AISummaryButton(
             color = borderColor,
         ),
         colors = ChipDefaults.filterChipColors(
-            backgroundColor = Color(0x16FFFFFF),
-            selectedBackgroundColor = if (isLoadedActive) Color(0x2AFBD38D) else Color(0x2EFFFFFF),
+            backgroundColor = colors.chipBg,
+            selectedBackgroundColor = if (isLoadedActive) colors.goldSoft else colors.chipBgStrong,
             contentColor = contentTint,
             selectedContentColor = contentTint,
             leadingIconColor = contentTint,
             selectedLeadingIconColor = contentTint,
-            disabledBackgroundColor = Color(0x0AFFFFFF),
-            disabledContentColor = Color.White.copy(alpha = 0.45f),
+            disabledBackgroundColor = colors.chipBg.copy(alpha = 0.5f),
+            disabledContentColor = colors.onTopBar.copy(alpha = 0.45f),
         ),
         onClick = {
             scope.launch {

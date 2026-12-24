@@ -55,6 +55,7 @@ import data.plans.ReadingPlanDto
 import data.plans.ReadingPlanRepository
 import data.plans.ReadingPlanVerseRefDto
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 
 private val GoldAccent = Color(0xFFFBD38D)
 private val EmeraldCheck = Color(0xFF34D399)
@@ -79,10 +80,12 @@ internal fun ReadingPlansScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF1A293B))
+            .background(colors.screenBgAlt)
             .padding(top = statusBarTop)
             .testTag("reading_plans_screen"),
     ) {
@@ -92,13 +95,13 @@ internal fun ReadingPlansScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF152334))
+                .background(colors.topBarBg)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Surface(
                 onClick = onBack,
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0x26FBD38D),
+                color = colors.goldSoft,
                 elevation = 0.dp,
                 modifier = Modifier.testTag("reading_plans_back_btn"),
             ) {
@@ -110,12 +113,12 @@ internal fun ReadingPlansScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to Home",
-                        tint = GoldAccent,
+                        tint = goldAccent,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = "Home",
-                        color = GoldAccent,
+                        color = goldAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -123,18 +126,18 @@ internal fun ReadingPlansScreen(
             }
             Text(
                 text = "Reading Plans",
-                color = GoldAccent,
+                color = goldAccent,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
             )
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0x1EFFFFFF),
+                color = colors.chipBgStrong,
                 elevation = 0.dp,
             ) {
                 Text(
                     text = "${progress.completedCount}/${progress.totalCount}",
-                    color = Color.White,
+                    color = colors.onTopBar,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -158,14 +161,14 @@ internal fun ReadingPlansScreen(
                         scope.launch { ReadingPlanRepository.selectActivePlan(plan.id) }
                     },
                     shape = RoundedCornerShape(50),
-                    color = if (isSelected) GoldAccent else Color(0xFF17293D),
-                    border = if (isSelected) null else BorderStroke(1.dp, Color(0x40FBD38D)),
+                    color = if (isSelected) goldAccent else colors.cardBg,
+                    border = if (isSelected) null else BorderStroke(1.dp, colors.goldBorder),
                     elevation = 0.dp,
                     modifier = Modifier.testTag("plan_tab_${plan.id}"),
                 ) {
                     Text(
                         text = plan.title,
-                        color = if (isSelected) Color(0xFF09111E) else Color(0xFFCBD5E1),
+                        color = if (isSelected) colors.onAccent else colors.onSurfaceSoft,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -185,8 +188,8 @@ internal fun ReadingPlansScreen(
             item(key = "plan_hero_${selectedPlan.id}") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF13263E),
-                    border = BorderStroke(1.dp, Color(0x55FBD38D)),
+                    color = colors.plansCardStart,
+                    border = BorderStroke(1.dp, colors.goldBorder),
                     elevation = 4.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -196,7 +199,7 @@ internal fun ReadingPlansScreen(
                             .fillMaxWidth()
                             .background(
                                 Brush.linearGradient(
-                                    listOf(Color(0xFF13263E), Color(0xFF224169))
+                                    listOf(colors.plansCardStart, colors.plansCardEnd)
                                 )
                             )
                             .padding(16.dp),
@@ -212,12 +215,12 @@ internal fun ReadingPlansScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = Color(0x2EFBD38D),
+                                    color = colors.goldSoft,
                                     elevation = 0.dp,
                                 ) {
                                     Text(
                                         text = "${selectedPlan.category} · ${selectedPlan.durationDays} Days",
-                                        color = GoldAccent,
+                                        color = goldAccent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -225,13 +228,13 @@ internal fun ReadingPlansScreen(
                                 }
                                 Text(
                                     text = selectedPlan.title,
-                                    color = Color.White,
+                                    color = colors.onSurface,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
                                     text = selectedPlan.subtitle,
-                                    color = Color(0xFFCBD5E1),
+                                    color = colors.onSurfaceSoft,
                                     fontSize = 12.5.sp,
                                     lineHeight = 18.sp,
                                 )
@@ -239,14 +242,14 @@ internal fun ReadingPlansScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = "${progress.percentComplete}%",
-                                    color = GoldAccent,
+                                    color = goldAccent,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.testTag("plan_progress_percent"),
                                 )
                                 Text(
                                     text = "${progress.completedCount} / ${progress.totalCount} read",
-                                    color = Color(0xFFCBD5E1),
+                                    color = colors.onSurfaceMuted,
                                     fontSize = 11.5.sp,
                                 )
                             }
@@ -254,8 +257,8 @@ internal fun ReadingPlansScreen(
 
                         LinearProgressIndicator(
                             progress = (progress.percentComplete / 100f).coerceIn(0f, 1f),
-                            color = GoldAccent,
-                            backgroundColor = Color(0x28FFFFFF),
+                            color = goldAccent,
+                            backgroundColor = colors.inactiveTrack,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(7.dp)
@@ -265,7 +268,7 @@ internal fun ReadingPlansScreen(
                         if (selectedPlan.sourceAttribution.isNotBlank()) {
                             Text(
                                 text = selectedPlan.sourceAttribution,
-                                color = Color(0xFF94A3B8),
+                                color = colors.onSurfaceMuted,
                                 fontSize = 11.sp,
                             )
                         }
@@ -276,7 +279,7 @@ internal fun ReadingPlansScreen(
             item(key = "plan_list_heading") {
                 Text(
                     text = "TAP A PASSAGE TO READ & AUTO-CHECK OFF",
-                    color = GoldAccent,
+                    color = goldAccent,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.7.sp,
@@ -329,9 +332,12 @@ private fun PlanDayCard(
     onToggleReading: (ReadingPlanVerseRefDto) -> Unit,
     onOpenReading: (ReadingPlanVerseRefDto) -> Unit,
 ) {
+    val colors = BibleTheme.colors
+    val goldAccent = colors.gold
+    val emeraldCheck = colors.mint
     val allDone = day.readings.isNotEmpty() && day.readings.all { it.id in completedIds }
-    val bgColor = if (allDone) Color(0x38458C6E) else Color(0xFF1B3149)
-    val borderColor = if (allDone) Color(0x736EE7B7) else Color(0x40FBD38D)
+    val bgColor = if (allDone) colors.planDoneBg else colors.cardBg
+    val borderColor = if (allDone) colors.mintBorder else colors.goldBorder
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -352,13 +358,13 @@ private fun PlanDayCard(
             ) {
                 Text(
                     text = "Day ${day.dayNumber}",
-                    color = GoldAccent,
+                    color = goldAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = day.title,
-                    color = Color.White,
+                    color = colors.onSurface,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -375,7 +381,7 @@ private fun PlanDayCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x18FFFFFF))
+                        .background(colors.chipBg)
                         .clickable { onOpenReading(reading) }
                         .padding(horizontal = 10.dp, vertical = 9.dp)
                         .testTag("plan_open_${reading.id}"),
@@ -385,10 +391,10 @@ private fun PlanDayCard(
                         modifier = Modifier
                             .size(26.dp)
                             .clip(CircleShape)
-                            .background(if (isDone) EmeraldCheck else Color(0x14FFFFFF))
+                            .background(if (isDone) emeraldCheck else colors.chipBgStrong)
                             .border(
                                 width = 1.5.dp,
-                                color = if (isDone) EmeraldCheck else Color(0x73FBD38D),
+                                color = if (isDone) emeraldCheck else colors.goldBorder,
                                 shape = CircleShape,
                             )
                             .clickable { onToggleReading(reading) }
@@ -398,7 +404,7 @@ private fun PlanDayCard(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = "Completed",
-                                tint = Color(0xFF06281E),
+                                tint = colors.onMint,
                                 modifier = Modifier.size(15.dp),
                             )
                         }
@@ -406,7 +412,7 @@ private fun PlanDayCard(
 
                     Text(
                         text = reading.label,
-                        color = Color.White,
+                        color = colors.onSurface,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
@@ -414,12 +420,12 @@ private fun PlanDayCard(
 
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color(0x28FBD38D),
+                        color = colors.goldSoft,
                         elevation = 0.dp,
                     ) {
                         Text(
                             text = if (isDone) "Re-read" else "Read ›",
-                            color = GoldAccent,
+                            color = goldAccent,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

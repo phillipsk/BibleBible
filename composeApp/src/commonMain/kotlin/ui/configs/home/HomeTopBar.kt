@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.analytics.AnalyticsTracker
 import data.bible.BibleState
+import ui.BibleTheme
 
 @Composable
 internal fun HomeTopBar(onClick: () -> Unit = {}) {
@@ -49,32 +50,33 @@ internal fun HomeTopBar(onClick: () -> Unit = {}) {
 
 @Composable
 internal fun SortBibleBooksToggle() {
+    val colors = BibleTheme.colors
     val isSortAZ = BibleState.sortAZ
     val otNtBg by animateColorAsState(
-        targetValue = if (!isSortAZ) Color(0xFFFBD38D) else Color.Transparent,
+        targetValue = if (!isSortAZ) colors.gold else Color.Transparent,
         animationSpec = tween(220),
         label = "ot_nt_bg",
     )
     val azBg by animateColorAsState(
-        targetValue = if (isSortAZ) Color(0xFFFBD38D) else Color.Transparent,
+        targetValue = if (isSortAZ) colors.gold else Color.Transparent,
         animationSpec = tween(220),
         label = "az_bg",
     )
     val otNtText by animateColorAsState(
-        targetValue = if (!isSortAZ) Color(0xFF0F172A) else Color(0xFFE2E8F0),
+        targetValue = if (!isSortAZ) colors.onAccent else colors.onTopBarSoft,
         animationSpec = tween(220),
         label = "ot_nt_text",
     )
     val azText by animateColorAsState(
-        targetValue = if (isSortAZ) Color(0xFF0F172A) else Color(0xFFE2E8F0),
+        targetValue = if (isSortAZ) colors.onAccent else colors.onTopBarSoft,
         animationSpec = tween(220),
         label = "az_text",
     )
 
     Surface(
         shape = RoundedCornerShape(50),
-        color = Color(0x550F1E33),
-        border = BorderStroke(1.dp, Color(0x66FBD38D)),
+        color = colors.chipBg,
+        border = BorderStroke(1.dp, colors.goldBorder),
         elevation = 0.dp,
         modifier = Modifier.testTag("book_sort_segmented_toggle"),
     ) {

@@ -14,9 +14,11 @@ import androidx.compose.ui.graphics.Color
 import data.config.CloudSessionManager
 import data.GeminiModel
 import data.analytics.AnalyticsTracker
+import data.appPrefs.AppThemeMode
 import data.appPrefs.PARALLEL_SPLIT_RATIO_DEFAULT
 import data.appPrefs.ParallelComparisonPrefs
 import data.appPrefs.ReadingSession
+import data.appPrefs.ThemePrefs
 import data.notifications.PushDestinationKind
 import data.notifications.ScriptureDeepLink
 import data.notifications.bookNumberForUsfm
@@ -89,6 +91,37 @@ internal object BibleState {
     var autoDemoTourEnabled by mutableStateOf(false)
     var activePlanReading by mutableStateOf<ActivePlanReadingContext?>(null)
     var activeReaderScrollProgress by mutableStateOf(0f)
+    var readerRow2Visible by mutableStateOf(true)
+    var themeMode by mutableStateOf(AppThemeMode.SYSTEM)
+        private set
+
+    internal var themePrefsBackingOverrideForTesting: ShortsPrefsBacking? = null
+
+    fun restorePersistedThemeMode(backing: ShortsPrefsBacking? = null) {
+        val resolved = backing ?: themePrefsBackingOverrideForTesting ?: platformShortsPrefsBacking()
+        themeMode = ThemePrefs.load(resolved)
+    }
+
+    fun updateThemeMode(
+        mode: AppThemeMode,
+        persist: Boolean = true,
+        backing: ShortsPrefsBacking? = null,
+    ) {
+        themeMode = mode
+        if (persist) {
+            val resolved = backing ?: themePrefsBackingOverrideForTesting ?: platformShortsPrefsBacking()
+            ThemePrefs.save(mode, resolved)
+        }
+        AnalyticsTracker.track(
+            name = "theme_mode_changed",
+            category = "preferences",
+            properties = mapOf("themeMode" to mode.storageKey),
+        )
+    }
+
+    fun resetReaderRow2Visible() {
+        readerRow2Visible = true
+    }
 
     var pendingDeepLink by mutableStateOf<ScriptureDeepLink?>(null)
         private set
@@ -1024,6 +1057,7 @@ internal object BibleState {
             parallelSecondaryError = null
         }
         showHomePage = false
+        readerRow2Visible = true
         navigationGeneration += 1
     }
 
@@ -1169,6 +1203,7 @@ internal object BibleState {
         activePlanReading = null
         activeReaderScrollProgress = 0f
         showHomePage = true
+        readerRow2Visible = true
         ReadingSession.goHome()
     }
 
@@ -1232,6 +1267,7 @@ internal object BibleState {
         clearPendingTargetVerse()
         showBiblicalShorts = false
         showHomePage = true
+        readerRow2Visible = true
         ReadingSession.goHome()
     }
 
@@ -1253,6 +1289,7 @@ internal object BibleState {
         clearPendingTargetVerse()
         showBiblicalShorts = false
         showHomePage = true
+        readerRow2Visible = true
         ReadingSession.goHome()
     }
 

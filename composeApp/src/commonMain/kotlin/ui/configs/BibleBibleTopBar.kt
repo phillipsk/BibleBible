@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.TopAppBar
-import androidx.compose.material.primarySurface
+import androidx.compose.material.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,11 +20,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import data.bible.BibleState
+import ui.BibleTheme
 import ui.configs.home.HomeTopBar
 
 @Composable
@@ -35,20 +33,29 @@ internal fun BibleBibleTopBar(
     showBottomSheet: () -> Unit,
     showHomePage: Boolean = BibleState.showHomePage,
 ) {
-    TopAppBar(
-        modifier = Modifier
-            .background(MaterialTheme.colors.primarySurface)
-            .statusBarsPadding(),
+    val colors = BibleTheme.colors
+    Surface(
+        color = colors.topBarBg,
         elevation = 4.dp,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .background(colors.topBarBg)
+                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
             if (showHomePage) {
-                BibleBookTopBar()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(HomeTopBarHeight)
+                        .padding(start = 4.dp, end = 8.dp),
+                ) {
+                    BibleBookTopBar()
+                }
             } else {
                 ChapterTopBar(
                     showHomePage = showHomePage,
@@ -65,7 +72,7 @@ internal fun BibleBibleTopBar(
 private fun BibleBookTopBar() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = 4.dp, end = 8.dp)
+        modifier = Modifier.padding(start = 4.dp, end = 8.dp),
     ) {
         HomeTopBar()
     }
@@ -75,7 +82,9 @@ internal val HomeTopBarHeight = 56.dp
 
 @Composable
 internal fun FloatingHomeTopBar(progress: () -> Float) {
-    val solidTint = MaterialTheme.colors.primarySurface
+    val colors = BibleTheme.colors
+    val solidTint = colors.topBarBg
+    val strokeColor = colors.borderSubtle
     Box(
         Modifier.fillMaxWidth().drawBehind {
             val statusHeight = (size.height - HomeTopBarHeight.toPx()).coerceAtLeast(0f)
@@ -111,7 +120,7 @@ internal fun FloatingHomeTopBar(progress: () -> Float) {
                     )
                     if (fraction > 0f) {
                         drawRoundRect(
-                            color = Color.White.copy(alpha = fraction * 0.24f),
+                            color = strokeColor.copy(alpha = fraction * 0.85f),
                             topLeft = surfaceStart,
                             size = surfaceSize,
                             cornerRadius = radius,

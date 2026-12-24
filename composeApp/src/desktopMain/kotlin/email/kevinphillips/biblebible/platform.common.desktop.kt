@@ -10,5 +10,5 @@ internal actual fun isDesktopPlatform(): Boolean {
 internal actual fun getPlatformName(): String = "desktop"
 
 @Composable
-internal actual fun SetSystemBarColor(darkColor: Color) {
+internal actual fun SetSystemBarColor(darkColor: Color, isDarkTheme: Boolean) {
 }

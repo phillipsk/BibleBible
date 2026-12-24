@@ -31,6 +31,7 @@ import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.analytics.AnalyticsTracker
+import data.appPrefs.AppThemeMode
 import data.appPrefs.updateUserPrefsBibleVersion
 import data.bible.BibleState
 import data.bible.BibleVersions
@@ -65,6 +67,7 @@ import email.kevinphillips.biblebible.isDesktopPlatform
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 
 internal const val DRAWER_AUTO_DISMISS_MS = 20_000L
 
@@ -80,9 +83,11 @@ internal fun BottomSheetConfigView(
         VotdNotificationController.refresh()
     },
 ) {
+    val colors = BibleTheme.colors
     val scope = rememberCoroutineScope()
     var interactionNonce by remember { mutableIntStateOf(0) }
     var highlightedHistoryIndex by remember { mutableStateOf<Int?>(null) }
+    var showCreditsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(true) {
         onInitialLoad()
@@ -118,6 +123,7 @@ internal fun BottomSheetConfigView(
     }
     Column(
         modifier = Modifier
+            .background(colors.sheetBg)
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .height(bottomSheetHeight),
@@ -132,7 +138,7 @@ internal fun BottomSheetConfigView(
                 modifier = Modifier
                     .size(width = 44.dp, height = 4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xFFFBD38D)),
+                    .background(colors.gold),
             )
         }
         LazyColumn(
@@ -192,6 +198,15 @@ internal fun BottomSheetConfigView(
                     onInteraction = { interactionNonce++ },
                 )
             }
+            item(key = "theme_mode_selector") {
+                ThemeModeSelectorRow(
+                    selectedMode = BibleState.themeMode,
+                    onSelectMode = { mode ->
+                        interactionNonce++
+                        BibleState.updateThemeMode(mode)
+                    },
+                )
+            }
             if (VotdNotificationController.isSupported) {
                 item(key = "votd_notifications") {
                     Column {
@@ -205,12 +220,12 @@ internal fun BottomSheetConfigView(
                                 interactionNonce++
                                 VotdNotificationController.updateReminderTime(hour, minute)
                             },
-                            labelColor = Color(0xFFFBD38D),
+                            labelColor = colors.gold,
                             onMenuOpened = { interactionNonce++ },
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                         )
                         Divider(
-                            color = Color(0x33FBD38D),
+                            color = colors.goldBorder.copy(alpha = 0.4f),
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                         )
                     }
@@ -222,8 +237,8 @@ internal fun BottomSheetConfigView(
                     val planProgress = ReadingPlanRepository.progressFor(activePlan)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0x1CFBD38D),
-                        border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+                        color = colors.goldSoft,
+                        border = BorderStroke(1.dp, colors.goldBorder),
                         elevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -249,19 +264,19 @@ internal fun BottomSheetConfigView(
                             ) {
                                 Text(
                                     text = "Bible Reading Plans",
-                                    color = Color(0xFFFBD38D),
+                                    color = colors.gold,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
                                     text = "${activePlan.title} (${planProgress.percentComplete}% complete)",
-                                    color = Color(0xFFE2E8F0),
+                                    color = colors.onSurfaceSoft,
                                     fontSize = 12.5.sp,
                                 )
                             }
                             Text(
                                 text = "Open >",
-                                color = Color(0xFFFBD38D),
+                                color = colors.gold,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -276,7 +291,7 @@ internal fun BottomSheetConfigView(
                         fontFamily = MaterialTheme.typography.h1.fontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                     )
                 }
@@ -288,16 +303,16 @@ internal fun BottomSheetConfigView(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isHighlighted) {
-                            Color(0x2EFBD38D)
+                            colors.goldSoft
                         } else {
-                            Color(0x14FFFFFF)
+                            colors.chipBg
                         },
                         border = BorderStroke(
                             width = if (isHighlighted) 1.5.dp else 1.dp,
                             color = if (isHighlighted) {
-                                Color(0xFFFBD38D)
+                                colors.gold
                             } else {
-                                Color(0x33FBD38D)
+                                colors.goldBorder.copy(alpha = 0.55f)
                             },
                         ),
                         elevation = 0.dp,
@@ -319,13 +334,120 @@ internal fun BottomSheetConfigView(
                         Text(
                             text = historyItem.toString(),
                             color = if (isHighlighted) {
-                                Color(0xFFFBD38D)
+                                colors.gold
                             } else {
-                                MaterialTheme.colors.onSurface
+                                colors.onSurface
                             },
                             fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 15.sp,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+            item(key = "translation_credits_row") {
+                Divider(
+                    color = colors.separator,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.chipBg,
+                    border = BorderStroke(1.dp, colors.borderSubtle),
+                    elevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            interactionNonce++
+                            showCreditsDialog = true
+                        }
+                        .testTag("bottom_sheet_translation_credits_row"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 14.dp),
+                    ) {
+                        Text(
+                            text = "Translation Credits & Licenses",
+                            color = colors.onSurfaceSoft,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = ">",
+                            color = colors.gold,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreditsDialog) {
+        TranslationCreditsDialog(onDismiss = { showCreditsDialog = false })
+    }
+}
+
+@Composable
+private fun ThemeModeSelectorRow(
+    selectedMode: AppThemeMode,
+    onSelectMode: (AppThemeMode) -> Unit,
+) {
+    val colors = BibleTheme.colors
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("theme_mode_selector"),
+    ) {
+        Text(
+            text = "Appearance",
+            fontFamily = MaterialTheme.typography.h1.fontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            color = colors.gold,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            AppThemeMode.entries.forEach { mode ->
+                val isSelected = selectedMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) colors.goldSoft else colors.chipBg,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) colors.gold else colors.chipBorder,
+                    ),
+                    elevation = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(mode) }
+                        .testTag("theme_mode_${mode.storageKey}"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            text = mode.label,
+                            color = if (isSelected) colors.gold else colors.onSurfaceSoft,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -396,6 +518,7 @@ private fun DailyVerseNotificationToggleRow(
         }
     }
 
+    val colors = BibleTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -410,22 +533,22 @@ private fun DailyVerseNotificationToggleRow(
                 fontFamily = MaterialTheme.typography.h1.fontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
-                color = Color(0xFFFBD38D),
+                color = colors.gold,
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = MaterialTheme.colors.onSurface.copy(alpha = 0.72f),
+                color = colors.onSurfaceMuted,
             )
         }
         Switch(
             checked = isEnabled,
             onCheckedChange = onToggle,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFFFBD38D),
-                checkedTrackColor = Color(0x66FBD38D),
-                uncheckedThumbColor = Color(0xFFCBD5E1),
-                uncheckedTrackColor = Color(0x33FFFFFF),
+                checkedThumbColor = colors.gold,
+                checkedTrackColor = colors.goldBorder,
+                uncheckedThumbColor = colors.unselectedThumb,
+                uncheckedTrackColor = colors.inactiveTrack,
             ),
         )
     }
@@ -439,7 +562,8 @@ private fun ParallelComparisonSheetSection(
     onOpenQuickPeek: () -> Unit,
     onSwapOrAutoSwapPrimary: (String) -> Unit,
 ) {
-    val gold = Color(0xFFFBD38D)
+    val colors = BibleTheme.colors
+    val gold = colors.gold
     val isParallelActive = BibleState.isParallelModeActive
     val primaryAbbr = BibleState.selectedVersion
     val secondaryAbbr = BibleState.resolvedSecondaryVersion()
@@ -457,8 +581,8 @@ private fun ParallelComparisonSheetSection(
         if (!BibleState.showHomePage && BibleState.selectedBook.bookId.isNotBlank()) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0x1CFBD38D),
-                border = BorderStroke(1.dp, Color(0x4DFBD38D)),
+                color = colors.goldSoft,
+                border = BorderStroke(1.dp, colors.goldBorder),
                 elevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -486,7 +610,7 @@ private fun ParallelComparisonSheetSection(
                         )
                         Text(
                             text = "Compare a verse across translations",
-                            color = MaterialTheme.colors.onSurface.copy(alpha = 0.72f),
+                            color = colors.onSurfaceMuted,
                             fontSize = 12.sp,
                         )
                     }
@@ -526,7 +650,7 @@ private fun ParallelComparisonSheetSection(
                         "Compare two translations together"
                     },
                     fontSize = 12.sp,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.72f),
+                    color = colors.onSurfaceMuted,
                 )
             }
             Switch(
@@ -537,9 +661,9 @@ private fun ParallelComparisonSheetSection(
                 },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = gold,
-                    checkedTrackColor = Color(0x66FBD38D),
-                    uncheckedThumbColor = Color(0xFFCBD5E1),
-                    uncheckedTrackColor = Color(0x33FFFFFF),
+                    checkedTrackColor = colors.goldBorder,
+                    uncheckedThumbColor = colors.unselectedThumb,
+                    uncheckedTrackColor = colors.inactiveTrack,
                 ),
                 modifier = Modifier.testTag("bottom_sheet_parallel_switch"),
             )
@@ -553,14 +677,14 @@ private fun ParallelComparisonSheetSection(
             ) {
                 Text(
                     text = "Comparison",
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.85f),
+                    color = colors.onSurfaceSoft,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0x26FBD38D),
+                        color = colors.goldSoft,
                         border = BorderStroke(1.dp, gold),
                         elevation = 0.dp,
                         modifier = Modifier
@@ -583,8 +707,8 @@ private fun ParallelComparisonSheetSection(
                     val syncEnabled = BibleState.parallelSyncEnabled
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (syncEnabled) Color(0x26FBD38D) else Color(0x14FFFFFF),
-                        border = BorderStroke(1.dp, if (syncEnabled) gold else Color(0x33FFFFFF)),
+                        color = if (syncEnabled) colors.goldSoft else colors.chipBg,
+                        border = BorderStroke(1.dp, if (syncEnabled) gold else colors.chipBorder),
                         elevation = 0.dp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -596,7 +720,7 @@ private fun ParallelComparisonSheetSection(
                     ) {
                         Text(
                             text = if (syncEnabled) "Sync: On" else "Sync: Off",
-                            color = if (syncEnabled) gold else Color(0xFFE2E8F0),
+                            color = if (syncEnabled) gold else colors.onSurfaceSoft,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -617,12 +741,12 @@ private fun ParallelComparisonSheetSection(
                     FilterChip(
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (selected) gold else Color(0x22FFFFFF),
+                            color = if (selected) gold else colors.borderSubtle,
                         ),
                         colors = ChipDefaults.filterChipColors(
-                            backgroundColor = Color(0x14FFFFFF),
-                            selectedBackgroundColor = Color(0x2EFBD38D),
-                            contentColor = Color(0xFFE2E8F0),
+                            backgroundColor = colors.chipBg,
+                            selectedBackgroundColor = colors.goldSoft,
+                            contentColor = colors.onSurfaceSoft,
                             selectedContentColor = gold,
                             leadingIconColor = gold,
                             selectedLeadingIconColor = gold,

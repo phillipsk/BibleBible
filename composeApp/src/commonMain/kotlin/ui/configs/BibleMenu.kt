@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -76,16 +77,17 @@ internal fun BibleMenu(
             items(validVersions, key = { it.abbreviation ?: it.uiAbbreviation }) { version ->
                 val abbr = version.abbreviation ?: return@items
                 val selected = selectedVersion.equals(abbr, ignoreCase = true)
-                val gold = Color(0xFFFBD38D)
+                val colors = BibleTheme.colors
+                val gold = colors.gold
                 FilterChip(
                     border = BorderStroke(
                         width = 1.dp,
-                        color = if (selected) gold else Color(0x22FFFFFF),
+                        color = if (selected) gold else colors.borderSubtle,
                     ),
                     colors = ChipDefaults.filterChipColors(
-                        backgroundColor = Color(0x14FFFFFF),
-                        selectedBackgroundColor = Color(0x2EFBD38D),
-                        contentColor = Color(0xFFE2E8F0),
+                        backgroundColor = colors.chipBg,
+                        selectedBackgroundColor = colors.goldSoft,
+                        contentColor = colors.onSurfaceSoft,
                         selectedContentColor = gold,
                         leadingIconColor = gold,
                         selectedLeadingIconColor = gold,

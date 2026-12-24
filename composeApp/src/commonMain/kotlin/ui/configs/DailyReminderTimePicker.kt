@@ -33,16 +33,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import data.notifications.dailyReminderTimeOptions
 import data.notifications.formatReminderTime12Hour
+import ui.BibleTheme
 
 @Composable
 internal fun DailyReminderTimePickerRow(
     selectedHour: Int,
     selectedMinute: Int,
     onTimeSelected: (Int, Int) -> Unit,
-    labelColor: Color = Color(0xFFE2E8F0),
+    labelColor: Color = BibleTheme.colors.onSurfaceSoft,
     onMenuOpened: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = formatReminderTime12Hour(selectedHour, selectedMinute)
 
@@ -61,8 +63,8 @@ internal fun DailyReminderTimePickerRow(
         Box {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF0E1B2E),
-                border = BorderStroke(1.dp, Color(0x88FBD38D)),
+                color = colors.cardBg,
+                border = BorderStroke(1.dp, colors.goldBorder),
                 elevation = 0.dp,
                 modifier = Modifier
                     .clickable {
@@ -77,7 +79,7 @@ internal fun DailyReminderTimePickerRow(
                 ) {
                     Text(
                         text = selectedLabel,
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -85,7 +87,7 @@ internal fun DailyReminderTimePickerRow(
                     Icon(
                         imageVector = Icons.Default.ArrowDropDown,
                         contentDescription = "Choose reminder time",
-                        tint = Color(0xFFFBD38D),
+                        tint = colors.gold,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -94,7 +96,7 @@ internal fun DailyReminderTimePickerRow(
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                modifier = Modifier.background(Color(0xFF15243A)),
+                modifier = Modifier.background(colors.menuBg),
             ) {
                 dailyReminderTimeOptions.forEach { option ->
                     val isSelected = option.hour == selectedHour && option.minute == selectedMinute
@@ -106,7 +108,7 @@ internal fun DailyReminderTimePickerRow(
                     ) {
                         Text(
                             text = option.label,
-                            color = if (isSelected) Color(0xFFFBD38D) else Color.White,
+                            color = if (isSelected) colors.gold else colors.onSurface,
                             fontSize = 15.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         )

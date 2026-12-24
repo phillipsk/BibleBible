@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import biblebible.composeapp.generated.resources.BibleBible_ico_iv
 import biblebible.composeapp.generated.resources.Res
 import org.jetbrains.compose.resources.painterResource
+import ui.BibleTheme
 
 @Composable
 internal fun HomeTitle(onClick: () -> Unit) {
@@ -35,13 +36,14 @@ internal fun HomeTitle(onClick: () -> Unit) {
             contentDescription = "BibleBible",
             modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(30.dp))
         )
+        val colors = BibleTheme.colors
         Text(
             modifier = Modifier.padding(start = 6.dp, top = 6.dp),
             text = buildAnnotatedString {
-                withStyle(SpanStyle(color = Color.White)) {
+                withStyle(SpanStyle(color = colors.onTopBar)) {
                     append("Bible")
                 }
-                withStyle(SpanStyle(color = Color(0xFFFBD38D))) {
+                withStyle(SpanStyle(color = colors.gold)) {
                     append("Bible")
                 }
             },

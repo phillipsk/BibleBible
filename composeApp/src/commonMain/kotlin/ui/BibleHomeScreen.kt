@@ -220,10 +220,11 @@ internal fun BibleHomeScreen(
         VotdNotificationController.shouldShowOptInPrompt
     ) {
         Dialog(onDismissRequest = { VotdNotificationController.dismissOptInPrompt() }) {
+            val colors = BibleTheme.colors
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = Color(0xFF132238),
-                border = BorderStroke(1.5.dp, Color(0x66FBD38D)),
+                color = colors.dialogBg,
+                border = BorderStroke(1.5.dp, colors.goldBorder),
                 elevation = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -236,13 +237,13 @@ internal fun BibleHomeScreen(
                 ) {
                     Text(
                         text = "Daily Verse of the Day",
-                        color = Color(0xFFFBD38D),
+                        color = colors.gold,
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Start your morning in God's Word. Choose your daily reminder time below and tap straight to that book, chapter, and verse. You can adjust or turn this off anytime in Settings.",
-                        color = Color(0xFFE2E8F0),
+                        color = colors.onSurfaceSoft,
                         fontSize = 16.sp,
                         lineHeight = 23.sp,
                     )
@@ -262,7 +263,7 @@ internal fun BibleHomeScreen(
                         TextButton(onClick = { VotdNotificationController.dismissOptInPrompt() }) {
                             Text(
                                 text = "Not now",
-                                color = Color(0xFFCBD5E1),
+                                color = colors.onSurfaceMuted,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -272,14 +273,14 @@ internal fun BibleHomeScreen(
                             onClick = { VotdNotificationController.onEnableRequested() },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                backgroundColor = Color(0xFFFBD38D),
-                                contentColor = Color(0xFF09111E),
+                                backgroundColor = colors.gold,
+                                contentColor = colors.onAccent,
                             ),
                             modifier = Modifier.testTag("votd_opt_in_enable_btn"),
                         ) {
                             Text(
                                 text = "Enable",
-                                color = Color(0xFF09111E),
+                                color = colors.onAccent,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
@@ -396,6 +397,7 @@ internal fun BibleHomeScreen(
             CustomSnackbarHost(snackbarHostState = scaffoldState.snackbarHostState)
         },
         scaffoldState = scaffoldState,
+        sheetBackgroundColor = BibleTheme.colors.sheetBg,
         sheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         sheetPeekHeight = 0.dp,
         sheetContent = {
@@ -880,7 +882,7 @@ internal fun BibleBookList(
                                     letterSpacing = 1.8.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 23.sp,
-                                    color = Color.White,
+                                    color = BibleTheme.colors.onBackground,
                                 ),
                                 modifier = Modifier.padding(top = 2.dp, bottom = 12.dp, start = 4.dp)
                             )
@@ -1023,7 +1025,7 @@ internal fun BibleBookList(
                                         if (isTestamentDivider) {
                                             Text(
                                                 text = "New Testament",
-                                                color = Color(0xFFFBD38D),
+                                                color = BibleTheme.colors.gold,
                                                 fontSize = 13.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 6.dp),
@@ -1057,7 +1059,7 @@ private fun SplitTestamentColumn(
     Column(modifier = modifier) {
         Text(
             text = heading,
-            color = Color(0xFFFBD38D),
+            color = BibleTheme.colors.gold,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp,
@@ -1108,13 +1110,14 @@ private fun BookTileCard(
 ) {
     val row = index / columnsCount
     val col = index % columnsCount
+    val colors = BibleTheme.colors
     // Composite the book tint solidly over the deep background so there is no translucent box artifact
     val rawColor = BibleState.getBibleBookColor(BibleState.getBookOrdinal(book.bookId))
-    val solidBase = rawColor.compositeOver(Color(0xFF1A2838))
+    val solidBase = rawColor.compositeOver(colors.bookTileBase)
     val tileBrush = Brush.verticalGradient(
         colors = listOf(
             solidBase.copy(alpha = 1f),
-            Color(0x1809111E).compositeOver(solidBase),
+            colors.bookTileShade.compositeOver(solidBase),
         )
     )
     val interactionSource = remember { MutableInteractionSource() }
@@ -1131,9 +1134,9 @@ private fun BookTileCard(
     )
     val borderWidth = if (isPressed || (shimmerStyle == "electric" && shimmerBorderAlpha > 0.25f)) 2.dp else 1.dp
     val borderColor = when {
-        isPressed -> Color(0xFFFBD38D).copy(alpha = 0.85f)
-        shimmerBorderAlpha > 0.02f -> Color(0xFFFBD38D).copy(alpha = shimmerBorderAlpha)
-        else -> Color(0x36FFFFFF)
+        isPressed -> colors.gold.copy(alpha = 0.85f)
+        shimmerBorderAlpha > 0.02f -> colors.gold.copy(alpha = shimmerBorderAlpha)
+        else -> colors.bookTileBorder
     }
 
     val tileShape = RoundedCornerShape(14.dp)

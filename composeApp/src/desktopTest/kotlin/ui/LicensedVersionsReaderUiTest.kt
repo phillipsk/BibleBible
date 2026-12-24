@@ -73,7 +73,7 @@ class LicensedVersionsReaderUiTest {
 
         setContent {
             BibleBibleTheme {
-                Box(modifier = Modifier.size(390.dp, 80.dp)) {
+                Box(modifier = Modifier.size(390.dp, 140.dp)) {
                     ChapterTopBar(
                         showHomePage = false,
                         onBackClick = {},
@@ -84,9 +84,11 @@ class LicensedVersionsReaderUiTest {
         }
 
         onNodeWithText("2 Chronicles").assertIsDisplayed()
-        onNodeWithTag("top_bar_version_rail").assertIsDisplayed()
-        onNodeWithTag("top_bar_version_chip_NIV").assertIsDisplayed()
-        onNodeWithTag("top_bar_version_chip_NKJV").performClick()
+        onNodeWithTag("top_bar_version_pill").assertIsDisplayed()
+        onNodeWithTag("top_bar_version_pill").performClick()
+        waitForIdle()
+        onNodeWithTag("version_picker_dialog").assertIsDisplayed()
+        onNodeWithTag("version_picker_row_NKJV").performClick()
         waitForIdle()
         assertEquals("NKJV", BibleState.selectedVersion)
     }

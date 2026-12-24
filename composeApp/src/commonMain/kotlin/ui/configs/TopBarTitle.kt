@@ -26,13 +26,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ui.BibleTheme
 
 @Composable
 internal fun TopBarTitle(
     title: String,
     showHomePage: Boolean = true,
-    titleColor: Color = Color.White,
-    iconTint: Color = Color.White,
+    titleColor: Color = BibleTheme.colors.onTopBar,
+    iconTint: Color = BibleTheme.colors.onTopBar,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {

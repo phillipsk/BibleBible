@@ -46,6 +46,7 @@ import data.bible.currentTimeMillis
 import data.bible.fetchChapterAudio
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import ui.BibleTheme
 import ui.GoldSpinningProgressIndicator
 
 internal enum class ChapterAudioStatus {
@@ -143,7 +144,8 @@ internal fun ChapterAudioMiniBar(
         }
     }
 
-    val gold = Color(0xFFFBD38D)
+    val colors = BibleTheme.colors
+    val gold = colors.gold
     val isLoading = isFetchingUrl || playbackState.status == ChapterAudioStatus.LOADING
     val isPlaying = playbackState.status == ChapterAudioStatus.PLAYING
     val narratorLabel = cachedResponse?.narrator?.takeIf { it.isNotBlank() }
@@ -157,8 +159,8 @@ internal fun ChapterAudioMiniBar(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF131D2E),
-        border = BorderStroke(1.dp, Color(0x33FBD38D)),
+        color = colors.paneHeaderBg,
+        border = BorderStroke(1.dp, colors.goldBorder),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -174,7 +176,7 @@ internal fun ChapterAudioMiniBar(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Color(0x28FBD38D))
+                    .background(colors.goldSoft)
                     .clickable(onClick = ::startOrTogglePlayback)
                     .testTag("chapter_audio_play_pause"),
             ) {
@@ -229,7 +231,7 @@ internal fun ChapterAudioMiniBar(
                 ) {
                     Text(
                         text = "Listen · $narratorLabel",
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = colors.onSurface,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -247,10 +249,10 @@ internal fun ChapterAudioMiniBar(
                                 val selected = abbr.equals(versionAbbr, ignoreCase = true)
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = if (selected) Color(0x2EFBD38D) else Color(0x14FFFFFF),
+                                    color = if (selected) colors.goldSoft else colors.chipBg,
                                     border = BorderStroke(
                                         width = 1.dp,
-                                        color = if (selected) gold else Color(0x28FFFFFF),
+                                        color = if (selected) gold else colors.chipBorder,
                                     ),
                                     elevation = 0.dp,
                                     modifier = Modifier
@@ -264,7 +266,7 @@ internal fun ChapterAudioMiniBar(
                                 ) {
                                     Text(
                                         text = abbr,
-                                        color = if (selected) gold else Color.White.copy(alpha = 0.78f),
+                                        color = if (selected) gold else colors.onSurfaceSoft,
                                         fontSize = 10.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1,
@@ -277,7 +279,7 @@ internal fun ChapterAudioMiniBar(
                     if (durationMs > 0L) {
                         Text(
                             text = "${formatDurationMs(displayPosMs)} / ${formatDurationMs(durationMs)}",
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = colors.onSurfaceMuted,
                             fontSize = 11.sp,
                             maxLines = 1,
                         )
@@ -287,7 +289,7 @@ internal fun ChapterAudioMiniBar(
                 if (activeError != null) {
                     Text(
                         text = "Audio unavailable right now. Tap to retry.",
-                        color = Color(0xFFF48B8B),
+                        color = colors.coral,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -311,7 +313,7 @@ internal fun ChapterAudioMiniBar(
                         colors = SliderDefaults.colors(
                             thumbColor = gold,
                             activeTrackColor = gold,
-                            inactiveTrackColor = Color(0x33FFFFFF),
+                            inactiveTrackColor = colors.inactiveTrack,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

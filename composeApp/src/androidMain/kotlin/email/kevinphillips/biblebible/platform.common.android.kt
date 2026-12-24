@@ -14,14 +14,14 @@ internal actual fun isDesktopPlatform(): Boolean {
 internal actual fun getPlatformName(): String = "android"
 
 @Composable
-internal actual fun SetSystemBarColor(darkColor: Color) {
+internal actual fun SetSystemBarColor(darkColor: Color, isDarkTheme: Boolean) {
     val activity = LocalContext.current as Activity
     activity.window.apply {
         navigationBarColor = darkColor.toArgb()
 
-        // Ensure icons are visible if using a dark color for the nav bar
         WindowInsetsControllerCompat(this, this.decorView).apply {
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightNavigationBars = !isDarkTheme
+            isAppearanceLightStatusBars = !isDarkTheme
         }
     }
 }

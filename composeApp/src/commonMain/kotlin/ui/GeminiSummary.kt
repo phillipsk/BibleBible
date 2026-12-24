@@ -96,11 +96,12 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
 
     val state = rememberPullRefreshState(refreshing, { refresh() })
 
+    val colors = BibleTheme.colors
     val cardBrush = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF19304F),
-            Color(0xFF1E3859),
-            Color(0xFF162942),
+            colors.aiCardStart,
+            colors.aiCardMid,
+            colors.aiCardEnd,
         )
     )
 
@@ -123,8 +124,8 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
             ) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, Color(0x44FBD38D)),
-                    backgroundColor = Color(0xFF19304F),
+                    border = BorderStroke(1.dp, colors.goldBorder),
+                    backgroundColor = colors.aiCardStart,
                     elevation = 4.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -144,12 +145,12 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = Color(0x2AFBD38D),
+                                color = colors.goldSoft,
                                 elevation = 0.dp,
                             ) {
                                 Text(
                                     text = "AI Chapter Summary",
-                                    color = Color(0xFFFBD38D),
+                                    color = colors.gold,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.6.sp,
@@ -167,7 +168,7 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                                 }
                                 Text(
                                     text = refLabel,
-                                    color = Color(0xFF94A3B8),
+                                    color = colors.onSurfaceMuted,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -180,8 +181,8 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                             when (block) {
                                 is SummaryBlock.Heading -> {
                                     Text(
-                                        text = formatInlineMarkdown(block.text),
-                                        color = Color(0xFFFBD38D),
+                                        text = formatInlineMarkdown(block.text, colors.onSurface, colors.onSurfaceSoft),
+                                        color = colors.gold,
                                         fontSize = (selectedFontSize * 1.05f).coerceIn(17f, 26f).sp,
                                         fontWeight = FontWeight.Bold,
                                         lineHeight = (selectedFontSize * 1.4f).sp,
@@ -199,11 +200,11 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                                                 .padding(top = (selectedFontSize * 0.45f).dp)
                                                 .size(6.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFFFBD38D))
+                                                .background(colors.gold)
                                         )
                                         Text(
-                                            text = formatInlineMarkdown(block.text),
-                                            color = Color(0xFFEBF2FA),
+                                            text = formatInlineMarkdown(block.text, colors.onSurface, colors.onSurfaceSoft),
+                                            color = colors.onBackground,
                                             fontSize = selectedFontSize.sp,
                                             lineHeight = (selectedFontSize * 1.48f).sp,
                                             modifier = Modifier.weight(1f),
@@ -212,8 +213,8 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                                 }
                                 is SummaryBlock.Paragraph -> {
                                     Text(
-                                        text = formatInlineMarkdown(block.text),
-                                        color = Color(0xFFEBF2FA),
+                                        text = formatInlineMarkdown(block.text, colors.onSurface, colors.onSurfaceSoft),
+                                        color = colors.onBackground,
                                         fontSize = selectedFontSize.sp,
                                         lineHeight = (selectedFontSize * 1.5f).sp,
                                     )
@@ -230,7 +231,7 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                         ) {
                             Text(
                                 text = "AI-generated study aid. Verify against Scripture.",
-                                color = Color(0xFF94A3B8),
+                                color = colors.onSurfaceMuted,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
                             )
@@ -243,7 +244,7 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
                             ) {
                                 Text(
                                     text = licensedCopyright,
-                                    color = Color(0xFF94A3B8),
+                                    color = colors.onSurfaceMuted,
                                     fontSize = 10.5.sp,
                                     lineHeight = 14.sp,
                                 )
@@ -256,8 +257,8 @@ internal fun GeminiSummary(scrollState: ScrollState, selectedFontSize: Float) {
         PullRefreshIndicator(
             refreshing = refreshing,
             state = state,
-            contentColor = Color(0xFFFBD38D),
-            backgroundColor = Color(0xFF19304F),
+            contentColor = colors.gold,
+            backgroundColor = colors.cardBgElevated,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
@@ -313,13 +314,17 @@ internal fun parseMarkdownSummaryBlocks(raw: String): List<SummaryBlock> {
     return result
 }
 
-private fun formatInlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
+private fun formatInlineMarkdown(
+    text: String,
+    boldColor: Color,
+    italicColor: Color,
+): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
         if (i + 1 < text.length && text[i] == '*' && text[i + 1] == '*') {
             val end = text.indexOf("**", startIndex = i + 2)
             if (end > i + 2) {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor)) {
                     append(text.substring(i + 2, end))
                 }
                 i = end + 2
@@ -329,7 +334,7 @@ private fun formatInlineMarkdown(text: String): AnnotatedString = buildAnnotated
         if (text[i] == '*') {
             val end = text.indexOf('*', startIndex = i + 1)
             if (end > i + 1) {
-                withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = Color(0xFFCBD5E1))) {
+                withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = italicColor)) {
                     append(text.substring(i + 1, end))
                 }
                 i = end + 1

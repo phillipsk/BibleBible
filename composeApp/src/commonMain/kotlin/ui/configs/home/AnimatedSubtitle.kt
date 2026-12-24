@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aakira.napier.Napier
+import ui.BibleTheme
 
 @Composable
 internal fun AnimatedSubtitle(showSubtitle: Boolean, animationCounter: Int) {
@@ -48,7 +49,7 @@ internal fun AnimatedSubtitle(showSubtitle: Boolean, animationCounter: Int) {
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.1.sp,
-                    color = Color.White
+                    color = BibleTheme.colors.onTopBar
                 )
             )
         }

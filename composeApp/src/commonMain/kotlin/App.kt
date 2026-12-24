@@ -33,6 +33,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import ui.BibleBibleTheme
 import ui.BibleHomeScreen
+import ui.BibleTheme
 import ui.LoadingScreen
 
 @OptIn(ExperimentalMaterialApi::class, ExperimentalObjCRefinement::class)
@@ -48,7 +49,7 @@ fun App(modifier: Modifier = Modifier) {
         }
         val isLoading = remember { mutableStateOf(true) }
 
-        SetSystemBarColor(MaterialTheme.colors.background)
+        SetSystemBarColor(MaterialTheme.colors.background, isDarkTheme = BibleTheme.colors.isDark)
 
         LaunchedEffect(Unit) {
             AnalyticsTracker.track("app_launch", "lifecycle")

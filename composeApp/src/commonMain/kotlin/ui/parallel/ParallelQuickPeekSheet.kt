@@ -52,13 +52,9 @@ import data.bible.BibleVersion
 import data.bible.extractVerseFromChapter
 import data.bible.isRtlVersion
 import data.config.CloudSessionManager
+import ui.BibleTheme
 import ui.GoldSpinningProgressIndicator
 import ui.configs.MultiVersionAttributionFooter
-
-private val QuickPeekGold = Color(0xFFFBD38D)
-private val QuickPeekCoral = Color(0xFFF48B8B)
-private val QuickPeekSheetBg = Color(0xFF10192B)
-private val QuickPeekCardBg = Color(0xFF0B111C)
 
 @Composable
 internal fun ParallelQuickPeekSheet(
@@ -82,6 +78,7 @@ internal fun ParallelQuickPeekSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BibleTheme.colors
     val layoutStyle = CloudSessionManager.readerLayoutStyle
     val lineHeightMultiplier = CloudSessionManager.readerLineHeightMultiplier
     val redLetterEnabled = CloudSessionManager.readerRedLetterEnabled
@@ -104,7 +101,7 @@ internal fun ParallelQuickPeekSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x99050B14))
+                .background(colors.scrim)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -115,8 +112,8 @@ internal fun ParallelQuickPeekSheet(
 
         Surface(
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            color = QuickPeekSheetBg,
-            border = BorderStroke(1.dp, Color(0x66FBD38D)),
+            color = colors.sheetBg,
+            border = BorderStroke(1.dp, colors.goldBorder),
             elevation = 16.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -143,7 +140,7 @@ internal fun ParallelQuickPeekSheet(
                         modifier = Modifier
                             .size(width = 44.dp, height = 4.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(QuickPeekGold),
+                            .background(colors.gold),
                     )
                 }
 
@@ -154,7 +151,7 @@ internal fun ParallelQuickPeekSheet(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         QuickPeekStepButton(
@@ -166,8 +163,8 @@ internal fun ParallelQuickPeekSheet(
                         )
                         Text(
                             text = "$bookName $chapter:$verseNumber",
-                            color = QuickPeekGold,
-                            fontSize = 15.sp,
+                            color = colors.gold,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -186,53 +183,65 @@ internal fun ParallelQuickPeekSheet(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (!isFullParallelActive) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color(0x28FBD38D),
-                                border = BorderStroke(1.dp, QuickPeekGold),
-                                elevation = 0.dp,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenFullParallel)
                                     .testTag("quick_peek_open_full_parallel"),
                             ) {
-                                Text(
-                                    text = if (isWideLayout) "Side-by-Side" else "Full Split",
-                                    color = QuickPeekGold,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = colors.goldSoft,
+                                    border = BorderStroke(1.dp, colors.gold),
+                                    elevation = 0.dp,
+                                ) {
+                                    Text(
+                                        text = if (isWideLayout) "Side-by-Side" else "Full Split",
+                                        color = colors.gold,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color(0x14FFFFFF),
-                            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
-                            elevation = 0.dp,
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(onClick = onDismiss)
                                 .testTag("quick_peek_close_btn"),
                         ) {
-                            Text(
-                                text = "Close",
-                                color = Color(0xFFE2E8F0),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = colors.chipBg,
+                                border = BorderStroke(1.dp, colors.chipBorder),
+                                elevation = 0.dp,
+                            ) {
+                                Text(
+                                    text = "Close",
+                                    color = colors.onSurfaceSoft,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 if (validVersions.isNotEmpty()) {
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -241,26 +250,33 @@ internal fun ParallelQuickPeekSheet(
                         items(validVersions, key = { it.shortChipLabel }) { version ->
                             val abbr = version.shortChipLabel
                             val isActive = versions.any { it.equals(abbr, ignoreCase = true) }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isActive) Color(0x28FBD38D) else Color(0x14FFFFFF),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (isActive) QuickPeekGold else Color(0x28FFFFFF),
-                                ),
-                                elevation = 0.dp,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .widthIn(min = 48.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable { onSelectCompanionVersion(abbr) }
                                     .testTag("quick_peek_chip_$abbr"),
                             ) {
-                                Text(
-                                    text = abbr,
-                                    color = if (isActive) QuickPeekGold else Color(0xFFCBD5E1),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isActive) colors.goldSoft else colors.chipBg,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (isActive) colors.gold else colors.borderSubtle,
+                                    ),
+                                    elevation = 0.dp,
+                                ) {
+                                    Text(
+                                        text = abbr,
+                                        color = if (isActive) colors.gold else colors.onSurfaceMuted,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -276,7 +292,7 @@ internal fun ParallelQuickPeekSheet(
                             if (sheetScrollState.value > 0) {
                                 drawRect(
                                     brush = Brush.verticalGradient(
-                                        colors = listOf(QuickPeekSheetBg, Color.Transparent),
+                                        colors = listOf(colors.sheetBg, Color.Transparent),
                                         startY = 0f,
                                         endY = 20.dp.toPx(),
                                     ),
@@ -306,10 +322,10 @@ internal fun ParallelQuickPeekSheet(
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = QuickPeekCardBg,
+                            color = colors.cardBg,
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = if (index == 0) Color(0x55FBD38D) else Color(0x22FFFFFF),
+                                color = if (index == 0) colors.goldBorder else colors.borderSubtle,
                             ),
                             elevation = 0.dp,
                             modifier = Modifier
@@ -330,13 +346,13 @@ internal fun ParallelQuickPeekSheet(
                                     VersionChipBadge(cleanAbbr)
                                     Text(
                                         text = roleLabel,
-                                        color = if (index == 0) QuickPeekGold else Color(0xB3FBD38D),
+                                        color = if (index == 0) colors.gold else colors.gold.copy(alpha = 0.72f),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
                                         text = meta?.version ?: cleanAbbr,
-                                        color = Color(0x99F1F5F9),
+                                        color = colors.onSurfaceMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -355,13 +371,13 @@ internal fun ParallelQuickPeekSheet(
                                                 .testTag("quick_peek_loading_$cleanAbbr"),
                                         ) {
                                             GoldSpinningProgressIndicator(
-                                                color = QuickPeekGold,
+                                                color = colors.gold,
                                                 strokeWidth = 2.dp,
                                                 modifier = Modifier.size(16.dp),
                                             )
                                             Text(
                                                 text = "Loading $cleanAbbr...",
-                                                color = Color(0xB3F1F5F9),
+                                                color = colors.onSurfaceMuted,
                                                 fontSize = 12.5.sp,
                                             )
                                         }
@@ -376,27 +392,33 @@ internal fun ParallelQuickPeekSheet(
                                         ) {
                                             Text(
                                                 text = "Unable to load $cleanAbbr.",
-                                                color = QuickPeekCoral,
+                                                color = colors.coral,
                                                 fontSize = 12.5.sp,
                                                 modifier = Modifier.weight(1f),
                                             )
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = Color(0x28FBD38D),
-                                                border = BorderStroke(1.dp, QuickPeekGold),
-                                                elevation = 0.dp,
+                                            Box(
+                                                contentAlignment = Alignment.Center,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .widthIn(min = 56.dp)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
                                                     .clickable { onRetryVersion(cleanAbbr) }
                                                     .testTag("quick_peek_retry_$cleanAbbr"),
                                             ) {
-                                                Text(
-                                                    text = "Retry",
-                                                    color = QuickPeekGold,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = colors.goldSoft,
+                                                    border = BorderStroke(1.dp, colors.gold),
+                                                    elevation = 0.dp,
+                                                ) {
+                                                    Text(
+                                                        text = "Retry",
+                                                        color = colors.gold,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -417,6 +439,9 @@ internal fun ParallelQuickPeekSheet(
                                                         peekFontSize,
                                                         layoutStyle,
                                                         redLetterEnabled,
+                                                        colors.gold,
+                                                        colors.coral,
+                                                        colors.onBackground,
                                                     ) {
                                                         buildSingleVerseAnnotatedString(
                                                             verse = verseData,
@@ -425,6 +450,9 @@ internal fun ParallelQuickPeekSheet(
                                                             layoutStyle = layoutStyle,
                                                             redLetterEnabled = redLetterEnabled,
                                                             isHighlighted = false,
+                                                            goldColor = colors.gold,
+                                                            redLetterColor = colors.coral,
+                                                            bodyColor = colors.onBackground,
                                                         )
                                                     }
                                                     Text(
@@ -438,7 +466,7 @@ internal fun ParallelQuickPeekSheet(
                                                 } else {
                                                     Text(
                                                         text = "Verse $verseNumber omitted in $cleanAbbr",
-                                                        color = Color(0x80F1F5F9),
+                                                        color = colors.onSurfaceMuted,
                                                         fontSize = (peekFontSize * 0.8f).coerceIn(12f, 17f).sp,
                                                         fontStyle = FontStyle.Italic,
                                                         modifier = Modifier.fillMaxWidth(),
@@ -471,25 +499,31 @@ private fun QuickPeekStepButton(
     onClick: () -> Unit,
     testTag: String,
 ) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (enabled) Color(0x1EFFFFFF) else Color(0x0AFFFFFF),
-        border = BorderStroke(1.dp, if (enabled) Color(0x4DFBD38D) else Color(0x1AFFFFFF)),
-        elevation = 0.dp,
+    val colors = BibleTheme.colors
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(28.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .size(48.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = symbol,
-                color = if (enabled) QuickPeekGold else Color(0x4DFFFFFF),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-            )
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (enabled) colors.chipBgStrong else colors.chipBg,
+            border = BorderStroke(1.dp, if (enabled) colors.goldBorder else colors.borderSubtle),
+            elevation = 0.dp,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = symbol,
+                    color = if (enabled) colors.gold else colors.onSurfaceMuted.copy(alpha = 0.45f),
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
